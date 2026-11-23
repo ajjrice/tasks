@@ -85,6 +85,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -971,6 +972,14 @@ fun App(
                 onSearchActiveChange = { searchActive = it },
                 reduceAnimations = reduceAnimations,
             ) {
+            // nav3 builds and caches decorated entries per back stack, and paneMotionMetadata is
+            // an eager argument of entry(...) — the metadata map freezes whatever
+            // reduceAnimations held when the entry was first created (at cold start that is
+            // collectAsState's `initial = false`, before the DataStore flow emits). Scene
+            // transitionSpec lambdas re-read the delegate live, which is why only the first
+            // transition after a toggle was gated. key() tears down NavDisplay when the gate
+            // flips, so entries — and their frozen metadata — are rebuilt with the live value.
+            key(reduceAnimations) {
             NavDisplay(
                 backStack = backStack,
                 sceneStrategies = listOf(listDetailStrategy),
@@ -1555,6 +1564,7 @@ fun App(
                     }
                 },
             )
+            }
             }
 
             // These two are siblings of NavDisplay rather than children of the task list entry, so
@@ -3621,12 +3631,25 @@ private fun SettingsScreen(
     val proCardState by proCardViewModel.proCardState.collectAsState()
     val environmentLabel by proCardViewModel.environmentLabel.collectAsState()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val navigator = rememberListDetailPaneScaffoldNavigator<SettingsPane>()
     val scope = rememberCoroutineScope()
+
+    // The settings navigator is remembered via rememberSaveable with the library's default
+    // autoSaver, which can't serialize SettingsPane sealed objects — every state save crashed
+    // ("item at index N can't be saved: LookAndFeel"): activity onStop, and the NavDisplay
+    // teardown triggered by the reduce-animations key(). The remember*PaneScaffoldNavigator
+    // API exposes no custom-Saver hook (verified against material3-adaptive 1.3.0 bytecode),
+    // so run the subtree without a SaveableStateRegistry: rememberSaveable degrades to plain
+    // remember and the failing save never runs. Cost: the selected settings pane is not
+    // restored after process death.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null,
+    ) {
+    // Composed inside the null-registry provider so the navigator's rememberSaveable never
+    // registers a saver that could choke on SettingsPane values.
+    val navigator = rememberListDetailPaneScaffoldNavigator<SettingsPane>()
     val selectedContent = navigator.currentDestination
         ?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }
         ?.contentKey
-
     PlatformBackHandler(enabled = selectedContent != null) {
         scope.launch {
             if (!navigator.navigateBack(BackNavigationBehavior.PopLatest)) {
@@ -3982,6 +4005,7 @@ private fun SettingsScreen(
             }
         },
     )
+    }
 }
 
 private fun <T> MutableList<T>.replaceAllWith(item: T) {
