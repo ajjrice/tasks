@@ -168,6 +168,11 @@ fun TaskListDrawer(
     val displayedFilters = if (query.isNotBlank()) drawerState.searchItems else drawerState.drawerItems
     val systemBarPadding = WindowInsets.systemBars.asPaddingValues()
     val bottomNavPadding = systemBarPadding.calculateBottomPadding()
+    // The drawer is drawn edge-to-edge behind the status bar, whose tint (StatusBarScrim) is
+    // painted by the hosting layout. The scrim only fixes legibility of the bar itself: the first
+    // row would still sit under the clock and system icons, so the list content starts below the
+    // status bar. Zero on platforms without one.
+    val statusBarPadding = systemBarPadding.calculateTopPadding()
     Column(
         modifier = Modifier
             .testTag(TestTags.NAVIGATION_DRAWER)
@@ -181,6 +186,7 @@ fun TaskListDrawer(
                 .weight(1f),
             state = listState,
             contentPadding = PaddingValues(
+                top = statusBarPadding,
                 bottom = bottomNavPadding,
             ),
         ) {
