@@ -175,6 +175,7 @@ private fun resolveLogDir(): File {
 
 actual fun platformModule(): Module = module {
 
+    single<org.tasks.compose.SystemAnimationScaleWriter> { org.tasks.compose.NoopSystemAnimationScale() }
     single {
         PlatformConfiguration(
             versionCode = JvmBuildConfig.VERSION_CODE,

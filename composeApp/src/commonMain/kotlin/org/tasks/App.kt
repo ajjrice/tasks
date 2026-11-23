@@ -354,6 +354,13 @@ fun App(
     // expand/shrink. Read reactively so toggling it in settings takes effect immediately.
     val reduceAnimations by remember { tasksPreferences.flow(TasksPreferences.reduceAnimations, false) }
         .collectAsState(initial = false)
+    // The setting also drives the device animation scale, so library-internal animations we
+    // don't own (drawer settle spring, switch, dropdown fades) snap too. Restores the saved
+    // values when turned off; no-op on platforms without such a setting.
+    val systemAnimationScale = koinInject<org.tasks.compose.SystemAnimationScaleWriter>()
+    LaunchedEffect(reduceAnimations) {
+        systemAnimationScale.applyReducedMotion(reduceAnimations)
+    }
     val themeColor = ColorProvider.getColor(storedColor, isDarkTheme(baseTheme), adjust = true)
     TasksTheme(theme = baseTheme, primary = themeColor) {
         androidx.compose.runtime.CompositionLocalProvider(

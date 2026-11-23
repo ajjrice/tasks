@@ -74,6 +74,7 @@ internal val documentsPath: String by lazy {
 }
 
 actual fun platformModule(): Module = module {
+    single<org.tasks.compose.SystemAnimationScaleWriter> { org.tasks.compose.NoopSystemAnimationScale() }
     single {
         PlatformConfiguration(
             versionCode = TasksBuildConfig.VERSION_CODE,

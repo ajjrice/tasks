@@ -35,6 +35,9 @@ import org.tasks.service.TaskCleanup
 
 actual fun platformModule(): Module = module {
     includes(flavorModule)
+    single<org.tasks.compose.SystemAnimationScaleWriter> {
+        org.tasks.compose.AndroidSystemAnimationScale(androidContext())
+    }
     factory<Notifier> {
         object : Notifier {
             override suspend fun cancel(id: Long, reason: CancelReason) {}
