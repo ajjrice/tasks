@@ -1,8 +1,11 @@
 package org.tasks.compose.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import org.tasks.compose.LocalReduceAnimations
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,8 +33,8 @@ fun AnimatedBanner(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically(),
-        exit = shrinkVertically(),
+        enter = if (LocalReduceAnimations.current) EnterTransition.None else expandVertically(),
+        exit = if (LocalReduceAnimations.current) ExitTransition.None else shrinkVertically(),
     ) {
         Banner(
             title = title,

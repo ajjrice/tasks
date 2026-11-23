@@ -354,6 +354,7 @@ fun App(
     TasksTheme(theme = baseTheme, primary = themeColor) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
+            org.tasks.compose.LocalReduceAnimations provides reduceAnimations,
         ) {
         Surface(modifier = Modifier.fillMaxSize()) {
             val appViewModel = koinViewModel<AppViewModel>()
@@ -2861,7 +2862,7 @@ private fun TaskListPane(
         val statusBarTop = platformStatusBarInsets().calculateTopPadding()
         val titleColor by animateColorAsState(
             targetValue = Color(themeColor.primaryColor),
-            animationSpec = ThemeColorSpring,
+            animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
             label = "titleContentColor",
         )
         TopAppBar(
@@ -3519,12 +3520,12 @@ private fun FloatingToolbar(
     val barColors = floatingBarColors(filterTint)
     val resolvedFabContainer by animateColorAsState(
         targetValue = fabContainerColor.takeOrElse { MaterialTheme.colorScheme.primaryContainer },
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
         label = "fabContainerColor",
     )
     val resolvedFabContent by animateColorAsState(
         targetValue = fabContentColor.takeOrElse { MaterialTheme.colorScheme.onPrimaryContainer },
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
         label = "fabContentColor",
     )
     HorizontalFloatingToolbar(

@@ -9,8 +9,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import org.tasks.compose.LocalReduceAnimations
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -319,8 +322,8 @@ fun FilterItem(
         )
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (LocalReduceAnimations.current) EnterTransition.None else fadeIn(),
+            exit = if (LocalReduceAnimations.current) ExitTransition.None else fadeOut(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(modifier = Modifier.width(16.dp))
@@ -488,8 +491,8 @@ private fun DrawerRow(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (LocalReduceAnimations.current) EnterTransition.None else fadeIn(),
+            exit = if (LocalReduceAnimations.current) ExitTransition.None else fadeOut(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(modifier = Modifier.width(16.dp))
