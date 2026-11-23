@@ -115,6 +115,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -1105,7 +1106,7 @@ fun App(
                             detailPlaceholder = { NoTaskSelected() },
                         ) + ListDetailSceneStrategy.preferredPaneSize(
                             width = listPaneWidth,
-                        ),
+                        ) + paneMotionMetadata(reduceAnimations),
                     ) {
                         // Null only in the frame between the last account going away and the
                         // effect above replacing this entry with onboarding. Rendering a
@@ -1141,7 +1142,7 @@ fun App(
                         }
                     }
                     entry<TaskEditDestination>(
-                        metadata = ListDetailSceneStrategy.detailPane(),
+                        metadata = ListDetailSceneStrategy.detailPane() + paneMotionMetadata(reduceAnimations),
                     ) { destination ->
                         val filterPickerViewModel = listPickerViewModel
                         if (filterPickerViewModel != null) {
@@ -2067,6 +2068,26 @@ private class AccountViewModelStoreOwner : ViewModel(), ViewModelStoreOwner {
  */
 private fun instantSceneTransition(): ContentTransform =
     ContentTransform(EnterTransition.None, ExitTransition.None)
+
+/**
+ * NavEntry metadata that silences the pane animations owned by the navigation3 list/detail scene
+ * strategy. [instantSceneTransition] only covers NavDisplay's own scene transitions; the scene
+ * strategy renders its panes through an adaptive scaffold whose AnimatedPane reads enter/exit
+ * transitions and a bounds spec from the entry's metadata, falling back to the library's default
+ * PaneMotion slide when absent (that is the content slide still visible on open/close with the
+ * setting on). The keys are the scaffold's metadata keys, hardcoded because they are not exposed
+ * publicly; verified against navigation3-ui 1.1.7 / material3-adaptive 1.3.0 bytecode.
+ */
+private fun paneMotionMetadata(reduce: Boolean): Map<String, Any> =
+    if (!reduce) {
+        emptyMap()
+    } else {
+        mapOf(
+            "androidx.compose.material3.adaptive.layout.PaneMotion.enterTransition" to EnterTransition.None,
+            "androidx.compose.material3.adaptive.layout.PaneMotion.exitTransition" to ExitTransition.None,
+            "androidx.compose.material3.adaptive.layout.PaneMotion.boundsAnimationSpec" to snap<IntRect>(),
+        )
+    }
 
 /**
  * Modal-drawer open/close that honours the "Reduce animations" setting. Material3's open()/close()
