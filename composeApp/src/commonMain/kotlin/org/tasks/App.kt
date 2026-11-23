@@ -2782,8 +2782,9 @@ private fun TaskListPane(
     // hidden. EmptyFilter is the placeholder held before the default list is seeded, not a list to
     // return to, so it is never recorded as the one being switched away from.
     var previousFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.filter) {
+    androidx.compose.runtime.LaunchedEffect(state.filter) {
         val filter = state.filter
+        println("SCROLLDBG filter-effect fire=${filter::class.simpleName} prev=$previousFilterKey")
         if (filter is EmptyFilter) {
             return@LaunchedEffect
         }
@@ -2793,6 +2794,7 @@ private fun TaskListPane(
         if (previous == null || previous == current) {
             return@LaunchedEffect
         }
+        println("SCROLLDBG filter-effect SCROLL-TO-TOP $previous -> $current")
         topBarOffsetPx = 0f
         floatingToolbarScrollBehavior.state.offset = 0f
         floatingToolbarScrollBehavior.state.contentOffset = 0f

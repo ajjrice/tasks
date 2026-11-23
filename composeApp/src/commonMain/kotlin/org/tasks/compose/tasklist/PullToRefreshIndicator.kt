@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.tasks.compose.LocalReduceAnimations
 import org.tasks.compose.components.SymbolIcon
 import org.tasks.themes.TasksIcons
 
@@ -36,12 +38,13 @@ internal fun BoxScope.SyncPullRefreshIndicator(
     isRefreshing: Boolean,
     topBarHeight: Dp,
 ) {
+    val reduce = LocalReduceAnimations.current
     val pullRotation by animateFloatAsState(
         targetValue = state.distanceFraction * 360f,
-        animationSpec = tween(durationMillis = 100),
+        animationSpec = if (reduce) snap() else tween(durationMillis = 100),
         label = "pullRotation",
     )
-    val spinRotation = if (isRefreshing) {
+    val spinRotation = if (isRefreshing && !reduce) {
         // Only composed while refreshing, so the animation is torn down afterwards.
         val infiniteTransition = rememberInfiniteTransition(label = "syncSpin")
         infiniteTransition.animateFloat(

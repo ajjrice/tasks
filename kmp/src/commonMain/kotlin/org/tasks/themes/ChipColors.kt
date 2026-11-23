@@ -1,6 +1,7 @@
 package org.tasks.themes
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import com.materialkolor.contrast.Contrast
 import com.materialkolor.hct.Hct
 import com.materialkolor.palettes.TonalPalette
 import kotlin.concurrent.Volatile
+import org.tasks.compose.LocalReduceAnimations
 
 object ColorTone {
     const val LIGHT_CHIP = -1
@@ -86,14 +88,15 @@ data class FloatingBarColors(val container: Color, val content: Color)
 @Composable
 fun floatingBarColors(filterTint: Int): FloatingBarColors {
     val target = accentSurface(Color(rememberThemeColor(filterTint).primaryColor))
+    val reduce = LocalReduceAnimations.current
     val container by animateColorAsState(
         targetValue = target,
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (reduce) snap() else ThemeColorSpring,
         label = "floatingBarContainer",
     )
     val content by animateColorAsState(
         targetValue = Color(contentColor(target.toArgb())),
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (reduce) snap() else ThemeColorSpring,
         label = "floatingBarContent",
     )
     return FloatingBarColors(container, content)

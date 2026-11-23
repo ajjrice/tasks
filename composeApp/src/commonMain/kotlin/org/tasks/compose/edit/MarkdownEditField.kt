@@ -96,7 +96,8 @@ fun MarkdownEditField(
         decorationBox = { inner ->
             val showPreview = !focused && value.isNotEmpty()
             val horizontalPadding = Modifier.padding(horizontal = contentPadding)
-            Box(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+            val reduce = org.tasks.compose.LocalReduceAnimations.current
+            Box(modifier = if (reduce) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().animateContentSize()) {
                 // Raw text field — always in the tree so focus/IME works.
                 // When preview is active, collapse to zero height so the Box
                 // sizes to the (possibly truncated) markdown content instead.

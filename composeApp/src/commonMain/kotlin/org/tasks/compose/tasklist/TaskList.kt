@@ -4,6 +4,7 @@ import org.tasks.themes.TasksIcons
 import org.tasks.compose.components.SymbolIcon
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -250,6 +251,17 @@ internal fun TaskList(
         }
     }
 
+    // SCROLLDBG (temporary): trace listState identity, index and display size across the
+    // edit round trip to find where the scroll position is zeroed.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        println("SCROLLDBG compose id=${listState.hashCode()} idx=${listState.firstVisibleItemIndex}+${listState.firstVisibleItemScrollOffset} vis=${listState.layoutInfo.visibleItemsInfo.size} display=${display.size}")
+    }
+    androidx.compose.runtime.LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, display.size)
+        }.collect { println("SCROLLDBG flow id=${listState.hashCode()} idx=${it.first} off=${it.second} display=${it.third}") }
+    }
+
     Box {
         LazyColumn(
         modifier = Modifier
@@ -470,7 +482,7 @@ private fun SectionHeader(
     }
     val rotation by animateFloatAsState(
         targetValue = if (collapsed) -180f else 0f,
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else tween(durationMillis = 250),
     )
     Row(
         modifier = Modifier
