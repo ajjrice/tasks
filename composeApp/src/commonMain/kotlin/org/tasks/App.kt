@@ -571,10 +571,15 @@ fun App(
                 paneExpansionState.setFirstPaneWidth(with(density) { listPaneWidth.roundToPx() })
             }
             val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
-            val paneDirective = remember(windowAdaptiveInfo, twoPaneLayout) {
+            // Two panes only while a task is actually open. With no editor to show, the detail
+            // pane would hold nothing but the no-task-selected placeholder - so the list takes the
+            // whole width instead, and the partition reopens (at the stored pane width) the moment
+            // a task is selected.
+            val paneDirective = remember(windowAdaptiveInfo, twoPaneLayout, hasDetailOpen) {
                 val directive = calculatePaneScaffoldDirective(windowAdaptiveInfo)
                     .copy(horizontalPartitionSpacerSize = PanelGutterWidth)
-                if (twoPaneLayout) directive else directive.copy(maxHorizontalPartitions = 1)
+                if (twoPaneLayout && hasDetailOpen) directive
+                else directive.copy(maxHorizontalPartitions = 1)
             }
             val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
                 directive = paneDirective,

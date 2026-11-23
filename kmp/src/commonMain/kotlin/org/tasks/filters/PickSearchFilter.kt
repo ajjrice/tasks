@@ -1,5 +1,6 @@
 package org.tasks.filters
 
+import org.tasks.CommonParcelize
 import org.tasks.data.entity.Task
 import org.tasks.data.sql.Criterion
 import org.tasks.data.sql.QueryTemplate
@@ -16,6 +17,7 @@ import org.tasks.data.sql.QueryTemplate
  * exclusion applies in every case - even with a blank query, before the user
  * has typed anything - so a task can never be chosen as its own ancestor.
  */
+@CommonParcelize
 data class PickSearchFilter(
     override val title: String,
     // The selected filter itself: the query is narrowed AROUND its SQL, but
