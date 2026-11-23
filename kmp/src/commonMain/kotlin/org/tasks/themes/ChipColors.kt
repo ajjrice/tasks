@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.contrast.Contrast
 import com.materialkolor.hct.Hct
 import com.materialkolor.palettes.TonalPalette
+import kotlin.concurrent.Volatile
 
 object ColorTone {
     const val LIGHT_CHIP = -1
@@ -27,10 +28,39 @@ object ColorTone {
     const val DARK_APPBAR = 80
 }
 
+// Copy-on-write caches: solving a tone runs HCT/CAM16 conversions, which are expensive relative
+// to how often they're asked for - every chip on every task list row resolves one during
+// composition. Pure over a small set of inputs, so results live for the lifetime of the process.
+// COW keeps reads lock-free and common-safe (no java.util.concurrent in this source set); a
+// concurrent miss may recompute once, which is benign, and published maps are never mutated.
+@Volatile
+private var tonalColorCache: Map<Long, Int> = emptyMap()
+
+@Volatile
+private var contentColorCache: Map<Int, Int> = emptyMap()
+
+private fun <K, V> cacheLookup(
+    current: Map<K, V>,
+    key: K,
+    compute: (K) -> V,
+    publish: (Map<K, V>) -> Unit,
+): V {
+    current[key]?.let { return it }
+    val computed = compute(key)
+    // Racing writers can drop an entry; the loser just recomputes next time - benign.
+    publish(current + (key to computed))
+    return computed
+}
+
 fun tonalColor(seedColor: Int, tone: Int): Int =
     when {
         tone < 0 -> seedColor
-        else -> TonalPalette.fromInt(seedColor).tone(tone)
+        else -> {
+            val key = (seedColor.toLong() shl 32) or (tone.toLong() and 0xFFFFFFFFL)
+            cacheLookup(tonalColorCache, key, { TonalPalette.fromInt(seedColor).tone(tone) }) {
+                tonalColorCache = it
+            }
+        }
     }
 
 data class ChipColors(val backgroundColor: Int, val contentColor: Int)
@@ -79,7 +109,12 @@ private const val MIN_CONTRAST_RATIO = 4.5
 private const val WHITE = -1         // 0xFFFFFFFF
 private const val BLACK = -16777216  // 0xFF000000
 
-fun contentColor(backgroundColor: Int): Int {
+fun contentColor(backgroundColor: Int): Int =
+    cacheLookup(contentColorCache, backgroundColor, ::computeContentColor) {
+        contentColorCache = it
+    }
+
+private fun computeContentColor(backgroundColor: Int): Int {
     val bgTone = Hct.fromInt(backgroundColor).tone
     val palette = TonalPalette.fromInt(backgroundColor)
     val lightRatio = Contrast.ratioOfTones(bgTone, ColorTone.LIGHT_CONTENT.toDouble())

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +23,22 @@ import org.tasks.kmp.org.tasks.themes.ColorProvider.BLACK
 import org.tasks.kmp.org.tasks.themes.ColorProvider.WHITE
 
 const val BLUE = -14575885
+
+// Generating a scheme runs the full HCT tonal palette derivation (~1ms/call measured), far too
+// expensive to repeat per composition. Only a handful of (theme, seed, dark) combinations exist
+// and schemes are immutable, so they're cached for the lifetime of the process via a lock-free
+// copy-on-write map (common-safe; no java.util.concurrent in this source set).
+@Volatile
+private var colorSchemeCache: Map<Triple<Int, Int, Boolean>, ColorScheme> = emptyMap()
+
+private fun getColorScheme(theme: Int, seedColor: Int, isDark: Boolean): ColorScheme {
+    val key = Triple(theme, seedColor, isDark)
+    colorSchemeCache[key]?.let { return it }
+    val computed = generateColorScheme(theme, seedColor, isDark)
+    // Racing writers can drop an entry; the loser just regenerates next time - benign.
+    colorSchemeCache = colorSchemeCache + (key to computed)
+    return computed
+}
 
 @Composable
 fun colorOn(color: Color) = colorOn(color.toArgb())
@@ -71,11 +88,30 @@ fun TasksTheme(
 ) {
     val isDark = isDarkTheme(theme)
     val seedColor = if (primary == WHITE) BLACK else primary
+    val colorScheme = remember(theme, seedColor, isDark) {
+        getColorScheme(theme, seedColor, isDark)
+    }
+    MaterialTheme(colorScheme = colorScheme) {
+        CompositionLocalProvider(
+            LocalIsDarkTheme provides isDark,
+            LocalThemeColor provides seedColor,
+        ) {
+            Box(
+                modifier = Modifier.exposeTestTags(),
+                propagateMinConstraints = true,
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+private fun generateColorScheme(theme: Int, seedColor: Int, isDark: Boolean): ColorScheme {
     val generated = dynamicColorScheme(
         seedColor = Color(seedColor),
         isDark = isDark,
     )
-    val colorScheme = when (theme) {
+    return when (theme) {
         0 -> generated.copy(
             surface = Color(0xFFF0F0F0),
             background = Color.White,
@@ -104,19 +140,6 @@ fun TasksTheme(
             background = Color.White,
             surfaceContainerLowest = Color.White,
         )
-    }
-    MaterialTheme(colorScheme = colorScheme) {
-        CompositionLocalProvider(
-            LocalIsDarkTheme provides isDark,
-            LocalThemeColor provides seedColor,
-        ) {
-            Box(
-                modifier = Modifier.exposeTestTags(),
-                propagateMinConstraints = true,
-            ) {
-                content()
-            }
-        }
     }
 }
 

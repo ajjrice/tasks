@@ -124,6 +124,16 @@ open class TaskListViewModel(
         val selectedTaskId: Long? = null,
     )
 
+    /** The subset of [State] that the query pipeline and sectioning actually read. */
+    private data class QueryKey(
+        val filter: Filter,
+        val now: Long,
+        val searchQuery: String?,
+        val pickParentFor: Long?,
+        val pickParentExcluded: Set<Long>,
+        val collapsed: Set<Long>,
+    )
+
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
 
@@ -285,9 +295,14 @@ open class TaskListViewModel(
             .launchIn(viewModelScope)
 
         _state
-            .map { it.copy(tasks = TasksResults.Loading) }
+            // Only fields the query and sectioning read may trigger a refetch. Deriving the
+            // pipeline's input from the whole State meant that unrelated updates - flipping the
+            // sync indicator, changing the selected row - re-ran the full query and rebuilt the
+            // entire list (pattern ported from upstream tasks/tasks#4533).
+            .map { QueryKey(it.filter, it.now, it.searchQuery, it.pickParentFor, it.pickParentExcluded, it.collapsed) }
             .distinctUntilChanged()
             .throttleLatest(333)
+            .map { _state.value }
             .map { queriedState ->
                 val filter = queryFilterFor(queriedState)
                 val prefs = queryPreferences(filter)
