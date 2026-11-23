@@ -879,8 +879,8 @@ fun App(
                     // Either narrow, or wide with the sidebar pinned to the rail. A rail has
                     // nowhere to show list names, so the menu button opens the modal drawer.
                     chromeScope.launch {
-                        if (materialDrawerState.isOpen) materialDrawerState.close()
-                        else materialDrawerState.open()
+                        if (materialDrawerState.isOpen) materialDrawerState.closeReducing(reduceAnimations)
+                        else materialDrawerState.openReducing(reduceAnimations)
                     }
                 }
             }
@@ -890,7 +890,7 @@ fun App(
                     is DrawerItem.Filter -> {
                         taskListViewModel?.setFilter(item.filter)
                         if (materialDrawerState.isOpen) {
-                            chromeScope.launch { materialDrawerState.close() }
+                            chromeScope.launch { materialDrawerState.closeReducing(reduceAnimations) }
                         }
                         // Move-into pick: the drawer narrows the pick search, so the edit pane
                         // (with its open panel) stays and the new selection scopes the results.
@@ -1891,7 +1891,7 @@ private fun TaskListChrome(
     val showsModalDrawer = visible && !(wideLayout && canExpandSidebar)
     LaunchedEffect(showsModalDrawer) {
         if (!showsModalDrawer && materialDrawerState.isOpen) {
-            materialDrawerState.close()
+            materialDrawerState.closeReducing(reduceAnimations)
         }
     }
 
@@ -1929,7 +1929,7 @@ private fun TaskListChrome(
                             if (canExpandSidebar) {
                                 onSetSidebarExpanded(true)
                             } else {
-                                scope.launch { materialDrawerState.open() }
+                                scope.launch { materialDrawerState.openReducing(reduceAnimations) }
                             }
                         },
                         onSearchCollapse = onSidebarSearchCollapse,
@@ -1999,7 +1999,7 @@ private fun TaskListChrome(
         }
         // Last, so the drawer wins over everything underneath it while it is open.
         PlatformBackHandler(enabled = materialDrawerState.isOpen) {
-            scope.launch { materialDrawerState.close() }
+            scope.launch { materialDrawerState.closeReducing(reduceAnimations) }
         }
     }
 
@@ -2066,6 +2066,20 @@ private class AccountViewModelStoreOwner : ViewModel(), ViewModelStoreOwner {
  */
 private fun instantSceneTransition(): ContentTransform =
     ContentTransform(EnterTransition.None, ExitTransition.None)
+
+/**
+ * Modal-drawer open/close that honours the "Reduce animations" setting. Material3's open()/close()
+ * always springs the slide and takes no animation spec on this version, so with the setting on we
+ * snap straight to the resting value instead - isOpen/isClosed flip synchronously and the drawer
+ * renders at its final offset on the next frame.
+ */
+private suspend fun DrawerState.openReducing(reduce: Boolean) {
+    if (reduce) snapTo(DrawerValue.Open) else open()
+}
+
+private suspend fun DrawerState.closeReducing(reduce: Boolean) {
+    if (reduce) snapTo(DrawerValue.Closed) else close()
+}
 
 /** Placeholder for a pane whose view models are momentarily gone, so it never renders nothing. */
 @Composable
