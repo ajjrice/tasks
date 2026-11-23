@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
@@ -552,12 +554,12 @@ fun App(
             val canExpandSidebar = showSidebar &&
                 windowWidth - expandedSidebarSpace >= sidebarNeeds
             val sidebarShownExpanded = canExpandSidebar && sidebarExpanded
-            // Stepping down to the rail is animated, but only the sidebar itself animates.
-            val sidebarExpandProgress by animateFloatAsState(
-                targetValue = if (sidebarShownExpanded) 1f else 0f,
-                animationSpec = if (reduceAnimations) snap() else spring(),
-                label = "sidebarExpand",
-            )
+            // Stepping between the rail and the expanded sidebar is a step, never a stretch: the
+            // width jumps. An interpolated width relayouts every drawer row once per frame - on
+            // the Fire that is the visible "stretch" while the drawer slides, and the reason the
+            // open animation reads as bad. Whatever softness is wanted is carried by alpha (the
+            // pane fade below), not by size.
+            val sidebarExpandProgress = if (sidebarShownExpanded) 1f else 0f
             val currentSidebarWidth = lerp(SidebarRailWidth, sidebarWidth, sidebarExpandProgress)
             // Where the sidebar is going, never where it currently is. Everything below decides how
             // many panes there are, and the scene strategy tears the editor pane down and rebuilds
@@ -920,6 +922,12 @@ fun App(
             // The modal drawer needs its own. With the sidebar pinned to a rail both are composed
             // at once, and two lists can't share one LazyListState.
             val modalDrawerListState = rememberLazyListState()
+            // Hoisted for the same reason as the drawer states: in single-pane the list pane is
+            // disposed the moment a task opens, and on this build that disposal was not coming back
+            // with its scroll position - pressing back from the editor re-rendered the whole list
+            // from the first row. A state owned above the nav display cannot be taken down with a
+            // pane, so the open/close round trip lands where the user left it.
+            val taskListListState = rememberLazyListState()
 
             // Shared search mode: the task list's search button toggles search in both the task
             // column (search bar at its bottom) and the navigation drawer (search box at the
@@ -1126,6 +1134,7 @@ fun App(
                             TaskListScreen(
                                 viewModel = viewModel,
                                 drawerViewModel = drawerViewModel,
+                                listState = taskListListState,
                                 onSettingsClick = { backStack.push(SettingsDestination) },
                                 onSubscribe = { backStack.push(PricingDestination()) },
                                 onAddAccount = { backStack.push(AddAccountDestination) },
@@ -1918,8 +1927,10 @@ private fun TaskListChrome(
         Row(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = showSidebar,
-                enter = if (reduceAnimations) EnterTransition.None else expandHorizontally(),
-                exit = if (reduceAnimations) ExitTransition.None else shrinkHorizontally(),
+                // Fade, never width: expand/shrinkHorizontally walk the width through every
+                // intermediate value, re-laying out the drawer contents per frame.
+                enter = if (reduceAnimations) EnterTransition.None else fadeIn(tween(120)),
+                exit = if (reduceAnimations) ExitTransition.None else fadeOut(tween(120)),
             ) {
                 Box(
                     modifier = Modifier
@@ -2106,11 +2117,11 @@ private fun paneMotionMetadata(reduce: Boolean): Map<String, Any> =
  * renders at its final offset on the next frame.
  */
 private suspend fun DrawerState.openReducing(reduce: Boolean) {
-    if (reduce) snapTo(DrawerValue.Open) else open()
+    if (reduce) snapTo(DrawerValue.Open) else animateTo(DrawerValue.Open, tween(80))
 }
 
 private suspend fun DrawerState.closeReducing(reduce: Boolean) {
-    if (reduce) snapTo(DrawerValue.Closed) else close()
+    if (reduce) snapTo(DrawerValue.Closed) else animateTo(DrawerValue.Closed, tween(80))
 }
 
 /** Placeholder for a pane whose view models are momentarily gone, so it never renders nothing. */
@@ -2126,6 +2137,7 @@ private fun LoadingPane() {
 private fun TaskListScreen(
     viewModel: TaskListViewModel,
     drawerViewModel: DrawerViewModel,
+    listState: LazyListState,
     onSettingsClick: () -> Unit,
     onSubscribe: () -> Unit,
     onAddAccount: () -> Unit,
@@ -2177,6 +2189,7 @@ private fun TaskListScreen(
 
     TaskListPane(
         state = state,
+        listState = listState,
         chipDataProvider = chipDataProvider,
         reporting = reporting,
         viewModel = viewModel,
@@ -2566,6 +2579,7 @@ private fun resolvePersistedWidth(dragged: Dp, stored: Dp, maxWidth: Dp): Dp =
 @Composable
 private fun TaskListPane(
     state: TaskListViewModel.State,
+    listState: LazyListState,
     chipDataProvider: ChipDataProvider,
     reporting: org.tasks.analytics.Reporting,
     viewModel: TaskListViewModel,
@@ -2598,7 +2612,6 @@ private fun TaskListPane(
     pickQuery: String = "",
     onPickModeBack: () -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     val refreshState = rememberPullToRefreshState()
     val backgroundWork = koinInject<BackgroundWork>()
     val scope = rememberCoroutineScope()
