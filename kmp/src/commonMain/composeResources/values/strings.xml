@@ -720,6 +720,8 @@
     <string name="launcher_icon">Launcher icon</string>
     <string name="markdown">Markdown</string>
     <string name="markdown_description">Enable Markdown in title and description</string>
+    <string name="reduce_animations">Reduce animations</string>
+    <string name="reduce_animations_description">Disable pane slide transitions and other non-essential animations for snappier response on slower devices</string>
     <string name="on_launch">On launch</string>
     <string name="open_last_viewed_list">Open last viewed list</string>
     <string name="settings_localization">Localization</string>

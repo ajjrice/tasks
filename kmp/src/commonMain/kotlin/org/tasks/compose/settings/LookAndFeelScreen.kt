@@ -31,6 +31,8 @@ import tasks.kmp.generated.resources.language
 import tasks.kmp.generated.resources.launcher_icon
 import tasks.kmp.generated.resources.markdown
 import tasks.kmp.generated.resources.markdown_description
+import tasks.kmp.generated.resources.reduce_animations
+import tasks.kmp.generated.resources.reduce_animations_description
 import tasks.kmp.generated.resources.on_launch
 import tasks.kmp.generated.resources.open_last_viewed_list
 import tasks.kmp.generated.resources.settings_localization
@@ -58,6 +60,8 @@ fun LookAndFeelScreen(
     showLanguage: Boolean = true,
     showMarkdown: Boolean = true,
     markdownEnabled: Boolean,
+    reduceAnimationsEnabled: Boolean = false,
+    onReduceAnimations: (Boolean) -> Unit = {},
     openLastViewedList: Boolean,
     defaultFilterName: String,
     localeName: String,
@@ -140,6 +144,17 @@ fun LookAndFeelScreen(
                     onCheckedChange = onMarkdown,
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.height(SettingsContentPadding))
+
+        SettingsItemCard(modifier = Modifier.padding(horizontal = SettingsContentPadding)) {
+            SwitchPreferenceRow(
+                title = stringResource(Res.string.reduce_animations),
+                summary = stringResource(Res.string.reduce_animations_description),
+                checked = reduceAnimationsEnabled,
+                onCheckedChange = onReduceAnimations,
+            )
         }
 
         SectionHeader(

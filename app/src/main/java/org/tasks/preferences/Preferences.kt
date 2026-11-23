@@ -199,6 +199,10 @@ class Preferences @JvmOverloads constructor(
         themeColor = getInt(R.string.p_theme_color, lookAndFeelDefaults.themeColor),
         dynamicColor = getBoolean(R.string.p_dynamic_color, lookAndFeelDefaults.dynamicColor),
         markdown = getBoolean(R.string.p_markdown, lookAndFeelDefaults.markdown),
+        reduceAnimations = getBoolean(
+            R.string.p_reduce_animations,
+            lookAndFeelDefaults.reduceAnimations
+        ),
         openLastViewedList = getBoolean(
             R.string.p_open_last_viewed_list,
             lookAndFeelDefaults.openLastViewedList
@@ -215,6 +219,9 @@ class Preferences @JvmOverloads constructor(
         setBoolean(R.string.p_dynamic_color, value)
 
     override suspend fun setMarkdown(value: Boolean) = setBoolean(R.string.p_markdown, value)
+
+    override suspend fun setReduceAnimations(value: Boolean) =
+        setBoolean(R.string.p_reduce_animations, value)
 
     override suspend fun setOpenLastViewedList(value: Boolean) =
         setBoolean(R.string.p_open_last_viewed_list, value)

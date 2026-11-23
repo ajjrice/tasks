@@ -319,6 +319,8 @@ val coreModule: Module = module {
                 tasksPreferences.set(TasksPreferences.dynamicColor, value)
             override suspend fun setMarkdown(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.markdown, value)
+            override suspend fun setReduceAnimations(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.reduceAnimations, value)
             override suspend fun setOpenLastViewedList(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.openLastViewedList, value)
             override suspend fun setDefaultOpenFilter(value: String?) =
@@ -847,6 +849,7 @@ internal fun PreferencesSnapshot.lookAndFeelSettings() = LookAndFeelSettings(
     themeColor = get(TasksPreferences.themeColor, lookAndFeelDefaults.themeColor),
     dynamicColor = get(TasksPreferences.dynamicColor, lookAndFeelDefaults.dynamicColor),
     markdown = get(TasksPreferences.markdown, lookAndFeelDefaults.markdown),
+    reduceAnimations = get(TasksPreferences.reduceAnimations, lookAndFeelDefaults.reduceAnimations),
     openLastViewedList = get(
         TasksPreferences.openLastViewedList,
         lookAndFeelDefaults.openLastViewedList

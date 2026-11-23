@@ -204,6 +204,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val themeColor = intPreferencesKey("theme_color")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val markdown = booleanPreferencesKey("markdown")
+        val reduceAnimations = booleanPreferencesKey("reduce_animations")
         val openLastViewedList = booleanPreferencesKey("open_last_viewed_list")
         val defaultOpenFilter = stringPreferencesKey("default_open_filter")
         val lastViewedList = stringPreferencesKey("last_viewed_list")

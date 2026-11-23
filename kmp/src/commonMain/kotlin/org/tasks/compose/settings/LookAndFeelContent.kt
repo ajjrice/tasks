@@ -81,6 +81,8 @@ fun LookAndFeelContent(
         showLanguage = viewModel.showLanguage,
         showMarkdown = viewModel.showMarkdown,
         markdownEnabled = viewModel.settings.markdown,
+        reduceAnimationsEnabled = viewModel.settings.reduceAnimations,
+        onReduceAnimations = { viewModel.setReduceAnimations(it) },
         openLastViewedList = viewModel.settings.openLastViewedList,
         defaultFilterName = viewModel.defaultFilterName,
         localeName = viewModel.localeName,
@@ -89,8 +91,7 @@ fun LookAndFeelContent(
         onColor = onColor,
         onLauncher = onLauncher,
         onMarkdown = { viewModel.setMarkdown(it) },
-        onOpenLastViewedList = { viewModel.setOpenLastViewedList(it) },
-        onDefaultFilter = onDefaultFilter,
+        onOpenLastViewedList = { viewModel.setOpenLastViewedList(it) },        onDefaultFilter = onDefaultFilter,
         onLanguage = { showLanguageDialog = true },
         onTranslations = onTranslations,
     )

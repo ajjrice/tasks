@@ -3,9 +3,13 @@ package org.tasks
 import org.tasks.themes.TasksIcons
 import org.tasks.compose.components.SymbolIcon
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -122,6 +126,9 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
+import androidx.navigation3.ui.defaultPopTransitionSpec
+import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.savedstate.serialization.SavedStateConfiguration
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.combine
@@ -339,6 +346,10 @@ fun App(
         .collectAsState(initial = BaseTheme.DEFAULT)
     val storedColor by remember { tasksPreferences.flow(TasksPreferences.themeColor, BLUE_500) }
         .collectAsState(initial = BLUE_500)
+    // Setting: swap scenes instantly instead of animating the pane slide and the sidebar
+    // expand/shrink. Read reactively so toggling it in settings takes effect immediately.
+    val reduceAnimations by remember { tasksPreferences.flow(TasksPreferences.reduceAnimations, false) }
+        .collectAsState(initial = false)
     val themeColor = ColorProvider.getColor(storedColor, isDarkTheme(baseTheme), adjust = true)
     TasksTheme(theme = baseTheme, primary = themeColor) {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -541,6 +552,7 @@ fun App(
             // Stepping down to the rail is animated, but only the sidebar itself animates.
             val sidebarExpandProgress by animateFloatAsState(
                 targetValue = if (sidebarShownExpanded) 1f else 0f,
+                animationSpec = if (reduceAnimations) snap() else spring(),
                 label = "sidebarExpand",
             )
             val currentSidebarWidth = lerp(SidebarRailWidth, sidebarWidth, sidebarExpandProgress)
@@ -955,10 +967,23 @@ fun App(
                 onSidebarSearchCollapse = { sidebarSearchCollapsed = true },
                 searchActive = searchActive,
                 onSearchActiveChange = { searchActive = it },
+                reduceAnimations = reduceAnimations,
             ) {
             NavDisplay(
                 backStack = backStack,
                 sceneStrategies = listOf(listDetailStrategy),
+                transitionSpec = {
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultTransitionSpec<NavKey>().invoke(this)
+                },
+                popTransitionSpec = {
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultPopTransitionSpec<NavKey>().invoke(this)
+                },
+                predictivePopTransitionSpec = { swipeEdge ->
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultPredictivePopTransitionSpec<NavKey>().invoke(this, swipeEdge)
+                },
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
@@ -1804,6 +1829,7 @@ private fun TaskListChrome(
     onSidebarSearchCollapse: () -> Unit = {},
     searchActive: Boolean,
     onSearchActiveChange: (Boolean) -> Unit,
+    reduceAnimations: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1880,8 +1906,8 @@ private fun TaskListChrome(
         Row(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = showSidebar,
-                enter = expandHorizontally(),
-                exit = shrinkHorizontally(),
+                enter = if (reduceAnimations) EnterTransition.None else expandHorizontally(),
+                exit = if (reduceAnimations) ExitTransition.None else shrinkHorizontally(),
             ) {
                 Box(
                     modifier = Modifier
@@ -2031,6 +2057,15 @@ private class AccountViewModelStoreOwner : ViewModel(), ViewModelStoreOwner {
         viewModelStore.clear()
     }
 }
+
+/**
+ * NavDisplay scene transition that swaps scenes with no animation - the list/detail pane slide
+ * and its single-pane equivalent. Used when the "Reduce animations" setting is on; without it the
+ * scene transition spec comes from the navigation3 library defaults, which animate on every
+ * scene change.
+ */
+private fun instantSceneTransition(): ContentTransform =
+    ContentTransform(EnterTransition.None, ExitTransition.None)
 
 /** Placeholder for a pane whose view models are momentarily gone, so it never renders nothing. */
 @Composable
