@@ -1,11 +1,14 @@
 package org.tasks.compose.split
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import org.tasks.NewListDialogHost
 import org.tasks.TaskEditDestination
 import org.tasks.TaskEditScreen
@@ -64,6 +67,13 @@ sealed interface TaskPaneRole {
  * [backHandlerEnabled] (the caller gives it to at most one pane at a time - the one opened
  * last), and the make-parent pick panel degrades (its list-pane wiring targets the primary
  * view model). Deep-link/MCP routing into a specific pane is P3.
+ *
+ * The editor's view models live in a store scoped to *this editor session*, not to the
+ * ambient owner: without it the account-scoped store would keep the keyed task view model
+ * (and the close event queued in its replay buffer) alive after the pane closes, and
+ * reopening the same task would collect that stale close and dismiss the editor the moment
+ * it appears. The session store restores the single-pane lifecycle: closing the editor
+ * clears the store, running the view model's teardown save and discarding the replay.
  */
 @Composable
 fun SplitPaneEditor(
@@ -77,11 +87,16 @@ fun SplitPaneEditor(
     onListsChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val taskEditViewModel = koinViewModel<TaskEditViewModel>(key = editorKey) {
-        org.koin.core.parameter.parametersOf(destination)
-    }
+    val sessionOwner = rememberSplitEditorStoreOwner(editorKey)
     val isDark = isDarkTheme()
     var newListAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val taskEditViewModel = koinViewModel<TaskEditViewModel>(
+        viewModelStoreOwner = sessionOwner,
+        key = editorKey,
+    ) {
+        org.koin.core.parameter.parametersOf(destination)
+    }
 
     TaskEditScreen(
         viewModel = taskEditViewModel,
@@ -104,6 +119,26 @@ fun SplitPaneEditor(
         onSubscribe = onSubscribe,
         onAddAccount = onAddAccount,
     )
+}
+
+/**
+ * A [ViewModelStoreOwner] that lives exactly as long as one editor session in one pane:
+ * [editorKey] changes (task swapped in the same pane) or the editor leaves composition
+ * (closed) dispose the store - running every held view model's onCleared, which for the
+ * task editor is the teardown save - and the next session starts from a fresh store.
+ */
+@Composable
+internal fun rememberSplitEditorStoreOwner(editorKey: String): ViewModelStoreOwner {
+    val owner = remember(editorKey) {
+        val store = ViewModelStore()
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+    }
+    DisposableEffect(editorKey) {
+        onDispose { owner.viewModelStore.clear() }
+    }
+    return owner
 }
 
 /**
