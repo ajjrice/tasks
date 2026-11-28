@@ -1,6 +1,10 @@
 package org.tasks.compose
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -323,7 +327,11 @@ private fun FaqItem(
                 Spacer(Modifier.width(8.dp))
                 Chevron(collapsed = !expanded)
             }
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (LocalReduceAnimations.current) EnterTransition.None else fadeIn(),
+                exit = if (LocalReduceAnimations.current) ExitTransition.None else fadeOut(),
+            ) {
                 Text(
                     text = answer,
                     style = MaterialTheme.typography.bodyMedium,

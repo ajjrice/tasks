@@ -48,6 +48,10 @@ open class DrawerViewModel(
         val searchItems: ImmutableList<DrawerItem> = persistentListOf(),
         val menuQuery: String = "",
         val selectedFilter: Filter? = null,
+        // Split-screen: the secondary pane's filter, highlighted in the drawer beside the
+        // primary selection. Owned by the split state in App; mirrored here only so the
+        // drawer rows can render both roles (SPEC-split-screen-lists.md).
+        val splitFilter: Filter? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -67,6 +71,12 @@ open class DrawerViewModel(
         updateFilters()
     }
 
+    /** Mirrors the split-secondary filter for the drawer's split highlight. */
+    fun setSplitFilter(filter: Filter?) {
+        _state.update { it.copy(splitFilter = filter) }
+        updateFilters()
+    }
+
     fun updateFilters() {
         viewModelScope.launch(Dispatchers.IO) {
             // Nothing above catches this: viewModelScope's SupervisorJob routes a child failure to
@@ -74,9 +84,10 @@ open class DrawerViewModel(
             // could not be listed.
             try {
                 val selectedFilter = _state.value.selectedFilter
+                val splitFilter = _state.value.splitFilter
                 filterProvider
                     .drawerItems()
-                    .map { item -> item.toDrawerItem(selectedFilter) }
+                    .map { item -> item.toDrawerItem(selectedFilter, splitFilter) }
                     .let { filters ->
                         _state.update { it.copy(drawerItems = filters.toPersistentList()) }
                     }
@@ -122,6 +133,7 @@ open class DrawerViewModel(
                         0
                     },
                     selected = selectedFilter?.let { item.areItemsTheSame(it) } ?: false,
+                    splitSelected = _state.value.splitFilter?.let { item.areItemsTheSame(it) } ?: false,
                     shareCount = if (item is CaldavFilter) item.principals else 0,
                     filter = item,
                 )
@@ -140,6 +152,7 @@ open class DrawerViewModel(
 
     private suspend fun org.tasks.filters.FilterListItem.toDrawerItem(
         selectedFilter: Filter?,
+        splitFilter: Filter?,
     ): DrawerItem = when (this) {
         is Filter -> DrawerItem.Filter(
             title = title,
@@ -153,6 +166,7 @@ open class DrawerViewModel(
                 0
             },
             selected = selectedFilter?.let { areItemsTheSame(it) } ?: false,
+            splitSelected = splitFilter?.let { areItemsTheSame(it) } ?: false,
             shareCount = if (this is CaldavFilter) principals else 0,
             filter = this,
         )

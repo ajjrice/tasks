@@ -2,10 +2,12 @@ package org.tasks.compose.tasklist
 
 import org.tasks.themes.TasksIcons
 import org.tasks.compose.components.SymbolIcon
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,10 +27,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mikepenz.markdown.annotator.annotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.compose.components.MarkdownComponents
+import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
@@ -72,20 +86,30 @@ internal fun rowState(deletions: Map<String, Boolean>, task: TaskContainer): Row
     }
 
 internal const val COMPLETE_BUTTON_TAG = "task-row-complete"
+internal const val ROW_TEST_TAG = "task_row_"
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TaskRow(
     task: TaskContainer,
+    selected: Boolean,
     doomed: Boolean,
     filter: Filter,
     groupMode: Int,
     chipDataProvider: ChipDataProvider,
+    style: TaskRowStyle = DEFAULT_TASK_ROW_STYLE,
     is24Hour: Boolean,
     dateFormatter: DateFormatter?,
     onClick: () -> Unit,
     onToggleComplete: () -> Unit,
     onToggleSubtasks: () -> Unit,
     onFilterClick: (Filter) -> Unit,
+    dragHandle: (@Composable (Modifier) -> Unit)? = null,
+    dragged: Boolean = false,
+    dragIndentOffset: Dp = 0.dp,
+    descriptionExpanded: Boolean,
+    onToggleDescriptionExpanded: () -> Unit,
+    highlighted: Boolean = false,
 ) {
     val isDark = isDarkTheme()
     val checkColor = if (task.isCompleted) {
@@ -93,37 +117,65 @@ internal fun TaskRow(
     } else {
         priorityColor(task.priority)
     }
-    Row(
+    // M3 single-selection list item: `selected` drives the secondaryContainer highlight,
+    // the shape morph and the radio-button semantics; `enabled = false` renders a doomed
+    // (deleted) row as a disabled item instead of a custom error background. A dragged row
+    // takes the elevated surface so the item clearly lifts out of the list.
+    // [dragIndentOffset] is the animated mid-drag indent shift (the native app's "about
+    // to become a subtask" cue): positive = will indent, negative = will outdent.
+    // The clamp keeps the padding non-negative if the offset ever lags a commit
+    // (a top-level row with a stale negative offset must not assert the layout).
+    val indentStart = ((INDENT_STEP_DP * task.indent).dp + dragIndentOffset).coerceAtLeast(0.dp)
+    ListItem(
+        selected = selected,
+        enabled = !doomed,
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !doomed, onClick = onClick)
+            .testTag(ROW_TEST_TAG + task.id)
+            .padding(start = indentStart)
             .then(
-                if (doomed) {
-                    Modifier.background(MaterialTheme.colorScheme.errorContainer)
-                } else {
-                    Modifier
-                }
-            )
-            .padding(
-                start = (INDENT_STEP_DP * task.indent).dp,
-                end = 16.dp,
+                when {
+                    doomed -> Modifier.background(MaterialTheme.colorScheme.errorContainer)
+                    // The move-into panel's picked destination: a soft wash so the
+                    // row reads as "the one", not as selected-for-bulk-action.
+                    highlighted -> Modifier.background(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    )
+                    dragged -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    else -> Modifier
+                },
             ),
+        contentPadding = PaddingValues(
+            start = 0.dp,
+            end = 16.dp,
+        ),
         verticalAlignment = Alignment.Top,
     ) {
-        IconButton(
-            onClick = onToggleComplete,
-            enabled = !doomed,
-            modifier = Modifier.size(48.dp).testTag(COMPLETE_BUTTON_TAG),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
         ) {
-            SymbolIcon(
-                name = if (task.isCompleted) TasksIcons.CHECK_CIRCLE else TasksIcons.RADIO_BUTTON_UNCHECKED,
-                filled = task.isCompleted,
-                contentDescription = null,
-                tint = checkColor,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp)) {
+            if (dragHandle != null) {
+                // Leading drag handle, aligned with the checkbox: 48.dp like the complete
+                // button, so the icon centres on the same line. [Modifier] carries the
+                // reorderable draggableHandle gesture created by the list.
+                dragHandle(Modifier)
+            }
+            IconButton(
+                onClick = onToggleComplete,
+                enabled = !doomed,
+                modifier = Modifier.size(48.dp).testTag(COMPLETE_BUTTON_TAG),
+            ) {
+                SymbolIcon(
+                    name = if (task.isCompleted) TasksIcons.CHECK_CIRCLE else TasksIcons.RADIO_BUTTON_UNCHECKED,
+                    filled = task.isCompleted,
+                    contentDescription = null,
+                    tint = checkColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f).padding(top = style.rowSpacingDp.dp, bottom = style.rowSpacingDp.dp)) {
             val dueDateText = remember(task.dueDate, groupMode, is24Hour, dateFormatter) {
                 if (!task.hasDueDate()) {
                     null
@@ -138,16 +190,19 @@ internal fun TaskRow(
             val isOverdue = !task.isCompleted && dueDateOverdue(task.dueDate)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val titleColor = when {
-                    doomed -> MaterialTheme.colorScheme.onErrorContainer
+                    // No custom error background anymore: a doomed row is a disabled item, so
+                    // match the M3 disabled content colour.
+                    doomed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     task.isCompleted || task.task.isHidden ->
                         MaterialTheme.colorScheme.outline
                     else -> MaterialTheme.colorScheme.onSurface
                 }
                 Markdown(
-                    content = task.title ?: "",
+                    content = titleContent(task.title, style.showFullTitle),
                     colors = markdownColor(text = titleColor),
                     typography = markdownTypography(
                         paragraph = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = style.titleFontSizeSp.sp,
                             textDecoration = if (task.isCompleted || doomed) {
                                 TextDecoration.LineThrough
                             } else {
@@ -155,13 +210,20 @@ internal fun TaskRow(
                             },
                         ),
                     ),
+                    components = if (style.showFullTitle) {
+                        markdownComponents()
+                    } else {
+                        singleLineTitleComponents()
+                    },
                     animations = markdownAnimations(animateTextSize = { this }),
                     modifier = Modifier.weight(1f),
                 )
                 if (dueDateText != null) {
                     Text(
                         text = dueDateText!!,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = style.detailFontSizeSp.sp,
+                        ),
                         color = if (isOverdue) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -169,9 +231,9 @@ internal fun TaskRow(
                     )
                 }
             }
-            if (!task.notes.isNullOrBlank()) {
+            if (!task.notes.isNullOrBlank() && style.showDescription) {
                 val content = task.notes!!.trim()
-                var expanded by remember { mutableStateOf(false) }
+                var expanded = descriptionExpanded
                 val lines = content.lines()
                 val hasMore = lines.size > 2
                 val mdColors = markdownColor(
@@ -182,7 +244,9 @@ internal fun TaskRow(
                     },
                 )
                 val mdTypography = markdownTypography(
-                    paragraph = MaterialTheme.typography.bodyMedium,
+                    paragraph = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = style.titleFontSizeSp.sp,
+                    ),
                 )
                 Markdown(
                     content = if (expanded || !hasMore) content
@@ -201,7 +265,10 @@ internal fun TaskRow(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 36.dp)
-                            .clickable { expanded = !expanded }
+                            .clickable {
+                                expanded = !expanded
+                                onToggleDescriptionExpanded()
+                            }
                             .wrapContentHeight(Alignment.CenterVertically),
                     )
                 }
@@ -224,10 +291,14 @@ internal fun TaskRow(
                 ?.mapNotNull { chipDataProvider.getTag(it) }
                 ?.sortedBy { it.title }
                 ?: emptyList()
-            val hasChips = task.hasChildren() || showStartDate || showList || showPlace || tags.isNotEmpty()
+            val hasChips = (task.hasChildren() && style.subtaskChips)
+                    || (showStartDate && style.startDateChips)
+                    || (showPlace && style.placeChips)
+                    || (showList && style.listChips)
+                    || (tags.isNotEmpty() && style.tagChips)
             if (hasChips) {
                 ChipGroup(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                    if (task.hasChildren()) {
+                    if (task.hasChildren() && style.subtaskChips) {
                         SubtaskChip(
                             collapsed = task.isCollapsed,
                             children = task.chipCount,
@@ -235,49 +306,78 @@ internal fun TaskRow(
                             enabled = !doomed,
                         )
                     }
-                    if (showStartDate) {
+                    if (showStartDate && style.startDateChips) {
                         StartDateChip(
                             sortGroup = task.sortGroup,
                             startDate = startDate,
-                            compact = true,
+                            compact = !style.chipShowText,
                             timeOnly = false,
                             chipColor = chipColor(0, isDark),
                             dateFormatter = dateFormatter,
                         )
                     }
-                    if (showPlace) {
+                    if (showPlace && style.placeChips) {
                         task.location?.let { location ->
                             Chip(
-                                text = location.place.displayName,
-                                icon = location.place.icon ?: "place",
+                                text = if (style.chipShowText) location.place.displayName else null,
+                                icon = if (style.chipShowIcon) location.place.icon ?: "place" else null,
                                 color = chipColor(location.place.color, isDark),
                                 onClick = { onFilterClick(PlaceFilter(location.place)) },
                             )
                         }
                     }
-                    if (showList) {
+                    if (showList && style.listChips) {
                         chipDataProvider.getCaldavList(task.caldav)?.let { list ->
                             Chip(
-                                text = list.title,
-                                icon = list.icon ?: "list",
+                                text = if (style.chipShowText) list.title else null,
+                                icon = if (style.chipShowIcon) list.icon ?: "list" else null,
                                 color = chipColor(list.tint, isDark),
                                 onClick = { onFilterClick(list) },
                             )
                         }
                     }
-                    tags.forEach { tag ->
-                        Chip(
-                            text = tag.title,
-                            icon = tag.icon ?: "label",
-                            color = chipColor(tag.tint, isDark),
-                            onClick = { onFilterClick(tag) },
-                        )
+                    if (style.tagChips) {
+                        tags.forEach { tag ->
+                            Chip(
+                                text = if (style.chipShowText) tag.title else null,
+                                icon = if (style.chipShowIcon) tag.icon ?: "label" else null,
+                                color = chipColor(tag.tint, isDark),
+                                onClick = { onFilterClick(tag) },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+}
+
+/**
+ * Markdown components that clamp the title to a single line with an
+ * ellipsis, mirroring the native task list (singleLine=true,
+ * ellipsize=end) while the "Full task title" option is off. Inline markdown
+ * formatting is preserved; only the line count is capped.
+ */
+internal fun singleLineTitleComponents(): MarkdownComponents = markdownComponents(
+    paragraph = { model ->
+        val styledText = buildAnnotatedString {
+            pushStyle(model.typography.paragraph.toSpanStyle())
+            buildMarkdownAnnotatedString(
+                content = model.content,
+                node = model.node,
+                annotatorSettings = annotatorSettings(),
+            )
+            pop()
+        }
+        Text(
+            text = styledText,
+            style = model.typography.paragraph,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    },
+)
 
 @Composable
 private fun chipColor(seedColor: Int, isDark: Boolean): Color {

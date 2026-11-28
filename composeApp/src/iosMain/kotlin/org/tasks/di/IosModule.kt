@@ -76,6 +76,7 @@ internal val documentsPath: String by lazy {
 }
 
 actual fun platformModule(): Module = module {
+    single<org.tasks.compose.SystemAnimationScaleWriter> { org.tasks.compose.NoopSystemAnimationScale() }
     single {
         PlatformConfiguration(
             versionCode = TasksBuildConfig.VERSION_CODE,
@@ -151,7 +152,7 @@ actual fun platformModule(): Module = module {
         )
     }
     single {
-        SyncRunner(get(), get(), get(), { get() }) { pass ->
+        SyncRunner(get(), get(), get(), { get() }, get()) { pass ->
             val synchronizer = get<CaldavSynchronizer>()
             pass.accounts(CaldavAccount.TYPE_CALDAV, CaldavAccount.TYPE_TASKS).forEach { account ->
                 synchronizer.sync(account, hasPro = pass.hasPro)

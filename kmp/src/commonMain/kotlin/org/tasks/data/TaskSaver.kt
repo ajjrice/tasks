@@ -43,6 +43,12 @@ class TaskSaver(
         } else {
             task
         }
+        // Whether the saved row can differ from what the database (and therefore the list) already
+        // shows. insignificantChange misses fields stored outside the row (tags, alarms, location),
+        // but those set transitory sync bits, so checking both covers every visible difference.
+        val contentChanged = original == null ||
+                !changes.insignificantChange(original) ||
+                changes.checkTransitory(SYNC_TAGS, SYNC_ALARMS, SYNC_LOCATION)
         val markDirty = dirty && needsSync(changes, original)
         if (taskDao.update(
                 task,
@@ -53,7 +59,9 @@ class TaskSaver(
             )
         ) {
             Logger.d("TaskSaver") { "Saved $task" }
-            afterSave(task, original)
+            if (contentChanged || markDirty) {
+                afterSave(task, original)
+            }
         }
     }
 

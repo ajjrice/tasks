@@ -5,11 +5,17 @@ import org.tasks.data.dao.tasksOrgAccount
 import org.tasks.themes.TasksIcons
 import org.tasks.compose.components.SymbolIcon
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
@@ -18,6 +24,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -73,12 +80,15 @@ import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneSt
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +103,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -102,10 +114,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -117,6 +131,9 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
+import androidx.navigation3.ui.defaultPopTransitionSpec
+import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.savedstate.serialization.SavedStateConfiguration
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.combine
@@ -133,6 +150,7 @@ import org.tasks.compose.pickers.alarmFromSelection
 import org.tasks.compose.pickers.alarmToSelection
 import org.tasks.preferences.AppPreferences
 import org.tasks.preferences.DatePickerPreferences
+import org.tasks.selection.SelectedTaskStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
@@ -160,6 +178,8 @@ import org.tasks.billing.SubscriptionProvider
 import org.tasks.billing.SubscriptionSkus
 import org.tasks.caldav.TasksAccountDataRepository
 import org.tasks.compose.components.AnimatedBanner
+import org.tasks.compose.components.SEARCH_BAR_HEIGHT
+import org.tasks.compose.components.SearchBar
 import org.tasks.compose.APP_STORE_SIGN_IN_PROVIDERS
 import org.tasks.compose.DEFAULT_SIGN_IN_PROVIDERS
 import org.tasks.compose.NavigationBarScrim
@@ -174,9 +194,19 @@ import org.tasks.compose.accounts.AddAccountViewModel
 import org.tasks.compose.accounts.Platform
 import org.tasks.compose.accounts.requiresPro
 import org.tasks.compose.chips.ChipDataProvider
+import org.tasks.compose.tasklist.CaldavTaskReorderer
+import org.tasks.compose.split.SplitPaneEditor
+import org.tasks.compose.split.SplitTransitions
+import org.tasks.compose.split.TaskPaneRole
 import org.tasks.compose.tasklist.RowState
+import org.tasks.compose.tasklist.CompletePullToRefresh
+import org.tasks.compose.tasklist.SyncPullRefreshIndicator
+import org.tasks.compose.tasklist.WheelPullToRefreshFallback
+import org.tasks.extensions.isDesktop
 import org.tasks.compose.tasklist.TaskList
 import org.tasks.compose.tasklist.TaskRow
+import org.tasks.compose.tasklist.indexOf
+import org.tasks.compose.tasklist.planManualSortMove
 import org.tasks.compose.tasklist.rowState
 import org.tasks.compose.drawer.DrawerItem
 import org.tasks.compose.drawer.DrawerItemInset
@@ -195,6 +225,8 @@ import org.tasks.compose.pricing.cardCheckout
 import org.tasks.compose.pricing.cardPortalLauncher
 import org.tasks.compose.pricing.rememberPaywallSatisfied
 import org.tasks.compose.pricing.unlocksFeature
+import org.tasks.compose.filters.FilterSettingsScreen
+import org.tasks.compose.filters.NewFilterTemplateDialog
 import org.tasks.compose.settings.CaldavAccountSettingsDetail
 import org.tasks.compose.accounts.SignInErrorDialog
 import org.tasks.compose.settings.CaldavAccountSettingsPane
@@ -236,20 +268,27 @@ import org.tasks.compose.sort.subtaskOptions
 import org.tasks.data.TaskContainer
 import org.tasks.data.UUIDHelper
 import org.tasks.data.dao.CaldavDao
+import org.tasks.data.dao.FilterDao
 import org.tasks.data.dao.TagDataDao
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavCalendar
 import org.tasks.data.entity.TagData
 import org.tasks.data.getAccountForNewList
 import org.tasks.data.getLocalList
+import org.tasks.jobs.BackgroundWork
+import org.tasks.sync.SyncSource
 import org.tasks.extensions.guarded
 import org.tasks.filters.CaldavFilter
+import org.tasks.filters.CustomFilter
 import org.tasks.filters.EmptyFilter
 import org.tasks.filters.Filter
+import org.tasks.filters.FilterProvider.Companion.REQUEST_NEW_FILTER
 import org.tasks.filters.FilterProvider.Companion.REQUEST_NEW_TAGS
+import org.tasks.filters.FilterSettingsViewModel
 import org.tasks.filters.key
 import org.tasks.filters.FilterPreferenceCodec
 import org.tasks.filters.MyTasksFilter
+import org.tasks.filters.PickAllFilter
 import org.tasks.filters.SearchFilter
 import org.tasks.preferences.TasksPreferences
 import org.tasks.filters.TagFilter
@@ -330,6 +369,17 @@ fun App(
         .collectAsState(initial = BaseTheme.DEFAULT)
     val storedColor by remember { tasksPreferences.flow(TasksPreferences.themeColor, BLUE_500) }
         .collectAsState(initial = BLUE_500)
+    // Setting: swap scenes instantly instead of animating the pane slide and the sidebar
+    // expand/shrink. Read reactively so toggling it in settings takes effect immediately.
+    val reduceAnimations by remember { tasksPreferences.flow(TasksPreferences.reduceAnimations, false) }
+        .collectAsState(initial = false)
+    // The setting also drives the device animation scale, so library-internal animations we
+    // don't own (drawer settle spring, switch, dropdown fades) snap too. Restores the saved
+    // values when turned off; no-op on platforms without such a setting.
+    val systemAnimationScale = koinInject<org.tasks.compose.SystemAnimationScaleWriter>()
+    LaunchedEffect(reduceAnimations) {
+        systemAnimationScale.applyReducedMotion(reduceAnimations)
+    }
     val themeColor = ColorProvider.getColor(storedColor, isDarkTheme(baseTheme), adjust = true)
     TasksTheme(theme = baseTheme, primary = themeColor) {
         val upgradeState = koinInject<UpgradeState>()
@@ -355,6 +405,7 @@ fun App(
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
             org.tasks.compose.edit.LocalTaskEditDependencies provides taskEditDependencies,
+            org.tasks.compose.LocalReduceAnimations provides reduceAnimations,
         ) {
         Surface(modifier = Modifier.fillMaxSize()) {
             val appViewModel = koinViewModel<AppViewModel>()
@@ -418,6 +469,19 @@ fun App(
                 },
                 if (hasAccount == true) TaskListDestination else WelcomeDestination,
             )
+
+            // The back stack only lives in this composition, but the in-app MCP server needs to
+            // answer "which task is the user looking at?" - so mirror the open task's id into a
+            // long-lived store. Opening a task sets it, closing the edit pane (or leaving the app)
+            // clears it.
+            val selectedTaskStore = koinInject<SelectedTaskStore>()
+            LaunchedEffect(selectedTaskStore) {
+                snapshotFlow {
+                    backStack.filterIsInstance<TaskEditDestination>().lastOrNull()?.taskId
+                }
+                    .distinctUntilChanged()
+                    .collect { selectedTaskStore.update(it) }
+            }
 
             // This also runs on a fresh composition after the activity is recreated, when the back
             // stack has already been restored and hasAccount hasn't actually changed. So it has to
@@ -489,6 +553,15 @@ fun App(
             val showChrome = topDestination is TaskListDestination || topDestination is TaskEditDestination
             val hasDetailOpen = topDestination is TaskEditDestination
 
+            // One-way link from navigation to the list: opening a task anywhere (list row,
+            // subtask link, chip) selects it in the list. The selection itself lives in the
+            // list's state (M3 selection list) and persists while the list is visible -
+            // closing the editor keeps the highlight; switching lists clears it.
+            LaunchedEffect(topDestination) {
+                (topDestination as? TaskEditDestination)
+                    ?.let { taskListViewModel?.selectTask(it.taskId) }
+            }
+
             val density = LocalDensity.current
             val layoutDirection = LocalLayoutDirection.current
             val windowWidth = currentWindowDpSize().width
@@ -536,11 +609,12 @@ fun App(
             val canExpandSidebar = showSidebar &&
                 windowWidth - expandedSidebarSpace >= sidebarNeeds
             val sidebarShownExpanded = canExpandSidebar && sidebarExpanded
-            // Stepping down to the rail is animated, but only the sidebar itself animates.
-            val sidebarExpandProgress by animateFloatAsState(
-                targetValue = if (sidebarShownExpanded) 1f else 0f,
-                label = "sidebarExpand",
-            )
+            // Stepping between the rail and the expanded sidebar is a step, never a stretch: the
+            // width jumps. An interpolated width relayouts every drawer row once per frame - on
+            // the Fire that is the visible "stretch" while the drawer slides, and the reason the
+            // open animation reads as bad. Whatever softness is wanted is carried by alpha (the
+            // pane fade below), not by size.
+            val sidebarExpandProgress = if (sidebarShownExpanded) 1f else 0f
             val currentSidebarWidth = lerp(SidebarRailWidth, sidebarWidth, sidebarExpandProgress)
             // Where the sidebar is going, never where it currently is. Everything below decides how
             // many panes there are, and the scene strategy tears the editor pane down and rebuilds
@@ -569,10 +643,15 @@ fun App(
                 paneExpansionState.setFirstPaneWidth(with(density) { listPaneWidth.roundToPx() })
             }
             val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
-            val windowPaneDirective = remember(windowAdaptiveInfo, twoPaneLayout) {
+            // Two panes only while a task is actually open. With no editor to show, the detail
+            // pane would hold nothing but the no-task-selected placeholder - so the list takes the
+            // whole width instead, and the partition reopens (at the stored pane width) the moment
+            // a task is selected.
+            val windowPaneDirective = remember(windowAdaptiveInfo, twoPaneLayout, hasDetailOpen) {
                 val directive = calculatePaneScaffoldDirective(windowAdaptiveInfo)
                     .copy(horizontalPartitionSpacerSize = PanelGutterWidth)
-                if (twoPaneLayout) directive else directive.copy(maxHorizontalPartitions = 1)
+                if (twoPaneLayout && hasDetailOpen) directive
+                else directive.copy(maxHorizontalPartitions = 1)
             }
             val paneDirective = rememberHeldPaneDirective(
                 directive = windowPaneDirective,
@@ -605,6 +684,9 @@ fun App(
             var newListAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
             var createTaskAfterList by rememberSaveable { mutableStateOf(false) }
             var showNewTag by rememberSaveable { mutableStateOf(false) }
+            var showNewFilterTemplate by rememberSaveable { mutableStateOf(false) }
+            var filterEditorTemplate by rememberSaveable { mutableStateOf<Int?>(null) }
+            var filterEditorKey by rememberSaveable { mutableStateOf<String?>(null) }
             val writableListFlow = remember(chromeCaldavDao) { chromeCaldavDao.watchHasWritableList() }
             val hasWritableList by writableListFlow.collectAsState(initial = true)
 
@@ -632,6 +714,49 @@ fun App(
                         }
                     }
                 }
+            }
+
+            // Track the filter before search activates, so we can restore it when search deactivates.
+            var previousFilter by remember { mutableStateOf<Filter?>(null) }
+            // Track sidebar search FAB collapse (hoisted for access in search wiring LaunchedEffect)
+            var sidebarSearchCollapsed by remember { mutableStateOf(false) }
+
+            // Wire drawer search query to task list view model.
+            // The drawer's menuQuery is the single source of truth for the search text.
+            // When it transitions empty->non-empty, we save the current filter as previousFilter.
+            // When it transitions non-empty->empty AND the search UI collapses (modal drawer closes
+            // or sidebar collapses or sidebar search FAB collapses), we restore previousFilter and clear the search query.
+            LaunchedEffect(taskListViewModel, drawerViewModel, materialDrawerState, sidebarShownExpanded) {
+                if (taskListViewModel == null || drawerViewModel == null) return@LaunchedEffect
+                var wasSearchActive = false
+                drawerViewModel.state
+                    .map { it.menuQuery }
+                    .distinctUntilChanged()
+                    .collect { query: String ->
+                        val isSearchActive = query.isNotBlank()
+                        // Search activation: empty -> non-empty
+                        if (!wasSearchActive && isSearchActive) {
+                            previousFilter = taskListViewModel.state.value.filter
+                        }
+                        // Search deactivation: non-empty -> empty AND search UI collapsed
+                        val searchUICollapsed = !materialDrawerState.isOpen
+                            || !sidebarShownExpanded
+                            || sidebarSearchCollapsed
+                        if (wasSearchActive && !isSearchActive && searchUICollapsed) {
+                            previousFilter?.let { filter ->
+                                taskListViewModel.setFilter(filter)
+                                taskListViewModel.setSearchQuery(null)
+                            }
+                            previousFilter = null
+                            sidebarSearchCollapsed = false
+                        }
+                        wasSearchActive = isSearchActive
+                        // Always propagate query to task list view model. The drawer's query is a
+                        // raw non-null String ("" when empty); the view model's contract is tri-state
+                        // (null = active filter, blank = My Tasks, non-blank = search), so a blank
+                        // query must map to null or every filter selection is masked by My Tasks.
+                        taskListViewModel.setSearchQuery(query.ifBlank { null })
+                    }
             }
 
             fun closeDetail() {
@@ -725,6 +850,50 @@ fun App(
                 )
             }
 
+            // "Move into another task" pick state: while [pickTargetTaskId] is
+            // non-null the list pane runs in pick mode for that task - its
+            // search is open, the search hides the task and its subtree, and
+            // tapping a row picks it as the destination instead of opening it.
+            var pickTargetTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+            var pickedExistingTask by remember { mutableStateOf<PickedTask?>(null) }
+            // The edit pane's "Find existing task..." field is the pick's
+            // search input: its text live-filters the list pane's results
+            // (see [TaskListPane]), which hides its own search bar while
+            // pick mode runs.
+            var pickQuery by rememberSaveable { mutableStateOf("") }
+            // Focusing the find field widens the pick search to My Tasks:
+            // typing a search means the destination is not visible in the
+            // currently selected list. [pickExpandedToAll] remembers that
+            // widening and [pickSnapshotFilter] remembers the filter that
+            // was selected when the panel OPENED, so any cancel path (X,
+            // Esc, clearing the find field, closing the edit pane) restores
+            // exactly that list - even if the drawer was used to poke
+            // around while searching.
+            var pickExpandedToAll by rememberSaveable { mutableStateOf(false) }
+            var pickSnapshotFilter by remember { mutableStateOf<Filter?>(null) }
+
+            fun endPick() {
+                pickTargetTaskId = null
+                pickedExistingTask = null
+                pickQuery = ""
+                if (pickExpandedToAll) {
+                    pickExpandedToAll = false
+                    pickSnapshotFilter?.let { taskListViewModel?.setFilter(it) }
+                    pickSnapshotFilter = null
+                }
+            }
+
+            // The pick only exists for the edit pane it was started from: every path that closes
+            // that pane (the drawer's list switch, the pane's close button, a restored back
+            // stack) leaves the list pane behind, and a surviving pick would keep routing row
+            // taps to onPickTask instead of opening the tapped task and keep the view model
+            // masking the selected filter with the pick's all-task search - the ""-masks-the-
+            // filter class of regression from upstream PR #4803. Reset the state so the pane
+            // returns to the ordinary list.
+            LaunchedEffect(hasDetailOpen) {
+                if (!hasDetailOpen) endPick()
+            }
+
             // The filter is passed in rather than read from taskListState: a caller that just
             // called setFilter still sees the previous value here, because the collector that
             // publishes it hasn't been dispatched yet.
@@ -776,29 +945,137 @@ fun App(
                     // Either narrow, or wide with the sidebar pinned to the rail. A rail has
                     // nowhere to show list names, so the menu button opens the modal drawer.
                     chromeScope.launch {
-                        if (materialDrawerState.isOpen) materialDrawerState.close()
-                        else materialDrawerState.open()
+                        if (materialDrawerState.isOpen) materialDrawerState.closeReducing(reduceAnimations)
+                        else materialDrawerState.openReducing(reduceAnimations)
                     }
                 }
+            }
+
+            // ===== Split-screen dual lists (SPEC-split-screen-lists.md, P1) =====
+            // P1 caps the UI at primary + one secondary pane; the drawer transitions are
+            // written as pure functions (SplitTransitions) so the N-pane unlock later changes
+            // the container, not the rules. Deliberately not persisted (P3 owns DataStore).
+            var splitSecondary by remember { mutableStateOf<Filter?>(null) }
+            // In-pane editors: each pane swaps its own list for its own editor, never the
+            // scaffold's (the single-column click contract keeps working inside split).
+            var splitEditA by remember { mutableStateOf<TaskEditDestination?>(null) }
+            var splitEditB by remember { mutableStateOf<TaskEditDestination?>(null) }
+            // Window back/Escape goes to the editor opened last, not to both panes at once.
+            var splitEditorFocusB by remember { mutableStateOf(false) }
+            // The proven second-instance escape hatch (the `list_picker` precedent): without
+            // the key koin hands back the primary's instance and both panes show one list.
+            val splitSecondaryViewModel = if (hasAccount == true) {
+                koinViewModel<TaskListViewModel>(
+                    viewModelStoreOwner = accountScope,
+                    key = "split_secondary",
+                )
+            } else {
+                null
+            }
+            // Hoisted like the primary list state, so the secondary pane's scroll survives
+            // in-pane editor round trips and split toggles.
+            val splitSecondaryListState = rememberLazyListState()
+
+            val exitSplit: () -> Unit = {
+                splitSecondary = null
+                splitEditA = null
+                splitEditB = null
+            }
+
+            LaunchedEffect(splitSecondary) {
+                val filter = splitSecondary
+                if (filter != null) {
+                    splitSecondaryViewModel?.setFilter(filter)
+                }
+                // An open in-pane editor belongs to the pane's previous view: replacing or
+                // removing the pane retires it with the list it was opened from.
+                splitEditB = null
+                // Drawer highlight for the secondary role (mirrored state, no requery of the
+                // primary's semantics).
+                drawerViewModel?.setSplitFilter(filter)
+            }
+
+            // Whatever moves the primary filter (chip taps, MCP, pick-mode restores), keeping
+            // the same list in both panes is never intended - the split collapses.
+            LaunchedEffect(taskListState?.filter) {
+                // An open in-pane editor belongs to the pane's previous view: when the
+                // primary filter moves under it, the editor retires with the list it was
+                // opened from (mirrors closeDetail's single-pane behaviour).
+                splitEditA = null
+                val primary = taskListState?.filter
+                val secondary = splitSecondary
+                if (primary != null && secondary != null && primary.areItemsTheSame(secondary)) {
+                    exitSplit()
+                }
+            }
+
+            // Split renders inside the list scene; it stands down for the scaffold editor
+            // (a deep link/MCP open), for pick mode (the list pane is the pick's result
+            // surface), and below the two-pane width - the state survives every one of
+            // those and returns when it does.
+            val splitActive = splitSecondary != null &&
+                twoPaneLayout &&
+                !hasDetailOpen &&
+                pickTargetTaskId == null
+            val currentSplitActive by rememberUpdatedState(splitActive)
+
+            fun createDraftInSecondary(filter: Filter) {
+                reporting.addTask("fab")
+                splitEditB = TaskEditDestination(
+                    taskId = 0L,
+                    remoteId = UUIDHelper.newUUID(),
+                    listId = (filter as? CaldavFilter)?.calendar?.id,
+                    tagUuid = (filter as? TagFilter)?.uuid,
+                )
+                splitEditorFocusB = true
             }
 
             val onDrawerItemClick: (DrawerItem) -> Unit = { item ->
                 when (item) {
                     is DrawerItem.Filter -> {
+                        // Tapping the split secondary normally promotes it to primary anyway -
+                        // the split collapses instead of showing the same list twice.
+                        splitSecondary = SplitTransitions.afterPrimaryTap(splitSecondary, item.filter)
                         taskListViewModel?.setFilter(item.filter)
                         if (materialDrawerState.isOpen) {
-                            chromeScope.launch { materialDrawerState.close() }
+                            chromeScope.launch { materialDrawerState.closeReducing(reduceAnimations) }
                         }
-                        closeDetail()
+                        // Move-into pick: the drawer narrows the pick search, so the edit pane
+                        // (with its open panel) stays and the new selection scopes the results.
+                        // Every other drawer choice closes the detail as before.
+                        if (pickTargetTaskId == null) closeDetail()
                     }
                     is DrawerItem.Header -> drawerViewModel?.toggleCollapsed(item.header)
                     is DrawerItem.SignIn -> {}
                 }
             }
 
+            // Ctrl/Cmd-click in the drawer: add/remove the split secondary instead of
+            // switching the primary list (SPEC-split-screen-lists.md; P1 rules live in
+            // SplitTransitions.afterCtrlClick).
+            val onDrawerItemCtrlClick: (DrawerItem) -> Unit = { item ->
+                if (item is DrawerItem.Filter && twoPaneLayout) {
+                    splitSecondary = SplitTransitions.afterCtrlClick(
+                        primary = currentTaskListState?.filter,
+                        secondary = splitSecondary,
+                        clicked = item.filter,
+                    )
+                    if (splitEditB == null) splitEditA = null
+                    // Entering split while the scaffold editor is open: the pair takes the
+                    // width and the editor closes, matching a plain drawer tap's close.
+                    if (splitSecondary != null && hasDetailOpen) closeDetail()
+                    // The modal drawer was opened to reach this row; put it away so the
+                    // split is actually visible (mirrors the plain-tap behaviour).
+                    if (materialDrawerState.isOpen && item is DrawerItem.Filter) {
+                        chromeScope.launch { materialDrawerState.closeReducing(reduceAnimations) }
+                    }
+                }
+            }
+
             val onAddClick: (DrawerItem.Header) -> Unit = { header ->
                 when (header.header.addIntentRc) {
                     REQUEST_NEW_TAGS -> showNewTag = true
+                    REQUEST_NEW_FILTER -> showNewFilterTemplate = true
                     else -> header.header.id.toLongOrNull()?.let { newListAccountId = it }
                 }
             }
@@ -810,6 +1087,17 @@ fun App(
             // The modal drawer needs its own. With the sidebar pinned to a rail both are composed
             // at once, and two lists can't share one LazyListState.
             val modalDrawerListState = rememberLazyListState()
+            // Hoisted for the same reason as the drawer states: in single-pane the list pane is
+            // disposed the moment a task opens, and on this build that disposal was not coming back
+            // with its scroll position - pressing back from the editor re-rendered the whole list
+            // from the first row. A state owned above the nav display cannot be taken down with a
+            // pane, so the open/close round trip lands where the user left it.
+            val taskListListState = rememberLazyListState()
+
+            // Shared search mode: the task list's search button toggles search in both the task
+            // column (search bar at its bottom) and the navigation drawer (search box at the
+            // drawer's bottom). Deliberately has no effect on the drawer's expand/collapse state.
+            var searchActive by rememberSaveable { mutableStateOf(false) }
 
             TaskListChrome(
                 onCloudSignIn = { cloudSignInSource = AnalyticsEvents.SOURCE_DRAWER },
@@ -851,11 +1139,36 @@ fun App(
                 canExpandSidebar = canExpandSidebar,
                 visible = showChrome,
                 onDrawerItemClick = onDrawerItemClick,
+                onFilterCtrlClick = onDrawerItemCtrlClick,
                 onAddClick = onAddClick,
+                onSidebarSearchCollapse = { sidebarSearchCollapsed = true },
+                searchActive = searchActive,
+                onSearchActiveChange = { searchActive = it },
+                reduceAnimations = reduceAnimations,
             ) {
+            // nav3 builds and caches decorated entries per back stack, and paneMotionMetadata is
+            // an eager argument of entry(...) — the metadata map freezes whatever
+            // reduceAnimations held when the entry was first created (at cold start that is
+            // collectAsState's `initial = false`, before the DataStore flow emits). Scene
+            // transitionSpec lambdas re-read the delegate live, which is why only the first
+            // transition after a toggle was gated. key() tears down NavDisplay when the gate
+            // flips, so entries — and their frozen metadata — are rebuilt with the live value.
+            key(reduceAnimations) {
             NavDisplay(
                 backStack = backStack,
                 sceneStrategies = listOf(listDetailStrategy),
+                transitionSpec = {
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultTransitionSpec<NavKey>().invoke(this)
+                },
+                popTransitionSpec = {
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultPopTransitionSpec<NavKey>().invoke(this)
+                },
+                predictivePopTransitionSpec = { swipeEdge ->
+                    if (reduceAnimations) instantSceneTransition()
+                    else defaultPredictivePopTransitionSpec<NavKey>().invoke(this, swipeEdge)
+                },
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
@@ -973,7 +1286,7 @@ fun App(
                             detailPlaceholder = { NoTaskSelected() },
                         ) + ListDetailSceneStrategy.preferredPaneSize(
                             width = listPaneWidth,
-                        ),
+                        ) + paneMotionMetadata(reduceAnimations),
                     ) {
                         // Null only in the frame between the last account going away and the
                         // effect above replacing this entry with onboarding. Rendering a
@@ -981,24 +1294,130 @@ fun App(
                         // leaves the user nothing to press if that frame ever turns out to last.
                         val viewModel = taskListViewModel
                         if (viewModel != null && drawerViewModel != null) {
-                            TaskListScreen(
-                                viewModel = viewModel,
-                                drawerViewModel = drawerViewModel,
-                                onSettingsClick = { backStack.push(SettingsDestination) },
-                                onSubscribe = { source ->
-                                    backStack.push(PricingDestination(source = source))
-                                },
-                                onAddAccount = { backStack.push(AddAccountDestination) },
-                                onTaskClick = { destination -> openTaskFromList(destination) },
-                                onCreateTask = onCreateTask,
-                                onMenuClick = onMenuClick,
-                            )
+                            // Split renders here, as the list scene's own content: the pane
+                            // directive and the scaffold are untouched (with no detail open the
+                            // scaffold is a single partition, and the pair fills it). Reads below
+                            // are live snapshot state; only the derived layout booleans need the
+                            // rememberUpdatedState mirror, because NavDisplay caches this lambda
+                            // per back stack.
+                            val secondary = splitSecondary
+                            val secondaryVm = splitSecondaryViewModel
+                            val pickerVm = listPickerViewModel
+                            if (currentSplitActive && secondary != null &&
+                                secondaryVm != null && pickerVm != null
+                            ) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        val editA = splitEditA
+                                        if (editA != null) {
+                                            SplitPaneEditor(
+                                                destination = editA,
+                                                editorKey = "split_edit_A_${editA.taskId}_${editA.remoteId}",
+                                                filterPickerViewModel = pickerVm,
+                                                filterTint = taskListState?.filter?.tint ?: 0,
+                                                backHandlerEnabled = !splitEditorFocusB,
+                                                onAddAccount = { backStack.push(AddAccountDestination) },
+                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onListsChanged = { drawerViewModel.updateFilters() },
+                                                onDismiss = { splitEditA = null },
+                                            )
+                                        } else {
+                                            TaskListScreen(
+                                                viewModel = viewModel,
+                                                drawerViewModel = drawerViewModel,
+                                                listState = taskListListState,
+                                                onSettingsClick = { backStack.push(SettingsDestination) },
+                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onAddAccount = { backStack.push(AddAccountDestination) },
+                                                onTaskClick = { destination ->
+                                                    splitEditA = destination
+                                                    splitEditorFocusB = false
+                                                    viewModel.selectTask(destination.taskId)
+                                                },
+                                                onCreateTask = onCreateTask,
+                                                onMenuClick = onMenuClick,
+                                                searchActive = searchActive,
+                                                onSearchActiveChange = { searchActive = it },
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    ) {}
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        val editB = splitEditB
+                                        if (editB != null) {
+                                            SplitPaneEditor(
+                                                destination = editB,
+                                                editorKey = "split_edit_B_${editB.taskId}_${editB.remoteId}",
+                                                filterPickerViewModel = pickerVm,
+                                                filterTint = secondary.tint,
+                                                backHandlerEnabled = splitEditorFocusB,
+                                                onAddAccount = { backStack.push(AddAccountDestination) },
+                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onListsChanged = { drawerViewModel.updateFilters() },
+                                                onDismiss = { splitEditB = null },
+                                            )
+                                        } else {
+                                            TaskListScreen(
+                                                viewModel = secondaryVm,
+                                                drawerViewModel = drawerViewModel,
+                                                listState = splitSecondaryListState,
+                                                onSettingsClick = { backStack.push(SettingsDestination) },
+                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onAddAccount = { backStack.push(AddAccountDestination) },
+                                                onTaskClick = { destination ->
+                                                    splitEditB = destination
+                                                    splitEditorFocusB = true
+                                                    secondaryVm.selectTask(destination.taskId)
+                                                },
+                                                onCreateTask = { createDraftInSecondary(secondary) },
+                                                onMenuClick = onMenuClick,
+                                                // Search stays primary-only in P1 (spec): avoids
+                                                // the two-box ambiguity and keeps the drawer's
+                                                // shared search toggle unambiguous.
+                                                searchActive = false,
+                                                onSearchActiveChange = {},
+                                                paneRole = TaskPaneRole.Secondary(onRemove = exitSplit),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                TaskListScreen(
+                                    viewModel = viewModel,
+                                    drawerViewModel = drawerViewModel,
+                                    listState = taskListListState,
+                                    onSettingsClick = { backStack.push(SettingsDestination) },
+                                    onSubscribe = { backStack.push(PricingDestination()) },
+                                    onAddAccount = { backStack.push(AddAccountDestination) },
+                                    onTaskClick = { destination -> openTaskFromList(destination) },
+                                    pickMode = pickTargetTaskId != null,
+                                    pickParentFor = pickTargetTaskId,
+                                    pickedTaskId = pickedExistingTask?.id,
+                                    onPickTask = { task ->
+                                        pickedExistingTask = PickedTask(task.id, task.title.orEmpty())
+                                        // The field in the panel now shows the picked
+                                        // title, not the last query typed.
+                                        pickQuery = ""
+                                    },
+                                    pickQuery = pickQuery,
+                                    onPickModeBack = { endPick() },
+                                    onCreateTask = onCreateTask,
+                                    onMenuClick = onMenuClick,
+                                    searchActive = searchActive,
+                                    onSearchActiveChange = { searchActive = it },
+                                )
+                            }
                         } else {
                             LoadingPane()
                         }
                     }
                     entry<TaskEditDestination>(
-                        metadata = ListDetailSceneStrategy.detailPane(),
+                        metadata = ListDetailSceneStrategy.detailPane() + paneMotionMetadata(reduceAnimations),
                     ) { destination ->
                         val filterPickerViewModel = listPickerViewModel
                         if (filterPickerViewModel != null) {
@@ -1026,6 +1445,69 @@ fun App(
                                 },
                                 onListsChanged = { drawerViewModel?.updateFilters() },
                                 onClose = { closeDetail() },
+                                pickedExistingTask = pickedExistingTask,
+                                onPickExistingOpen = { taskId ->
+                                    if (pickTargetTaskId == null) {
+                                        // Panel just opened: snapshot the
+                                        // selected filter for the cancel-
+                                        // time restore and arm the find-
+                                        // field widening. A later re-open
+                                        // (keystroke re-asserting pick mode)
+                                        // keeps the original snapshot.
+                                        pickSnapshotFilter = currentTaskListState?.filter
+                                        pickExpandedToAll = false
+                                    }
+                                    pickTargetTaskId = taskId
+                                },
+                                onPickFindFieldFocused = {
+                                    if (pickTargetTaskId != null && !pickExpandedToAll &&
+                                        currentTaskListState?.filter !is PickAllFilter
+                                    ) {
+                                        // Widen the pane to every active task at
+                                        // every depth: the pick has to be able
+                                        // to target subtasks, which the My Tasks
+                                        // scope (PARENT = 0) never shows.
+                                        chromeScope.launch {
+                                            if (currentTaskListState?.filter !is PickAllFilter) {
+                                                taskListViewModel?.setFilter(PickAllFilter.create())
+                                                pickExpandedToAll = true
+                                            }
+                                        }
+                                    }
+                                },
+                                onPickQueryChange = { query ->
+                                    pickQuery = query
+                                    // A cleared find field with no pick in flight leaves
+                                    // pick mode: the list pane goes back to the selected
+                                    // filter. (A pick still shows in the field, so it keeps
+                                    // pick mode alive until it is committed or cleared.)
+                                    if (query.isEmpty() && pickedExistingTask == null) {
+                                        endPick()
+                                    }
+                                },
+                                onClearPickedExisting = { pickedExistingTask = null },
+                                onPickExistingCancel = { endPick() },
+                                onMoveIntoCommitted = { listUuid, _, chain ->
+                                    // The move is committed: the cancel-time
+                                    // restore must not clobber the new state.
+                                    pickExpandedToAll = false
+                                    pickSnapshotFilter = null
+                                    // Show the new state: the list pane becomes
+                                    // the task's new list, reusing the drawer's
+                                    // own filter instance so its highlight
+                                    // follows.
+                                    val targetFilter = drawerViewModel?.state?.value?.drawerItems
+                                        ?.filterIsInstance<DrawerItem.Filter>()
+                                        ?.firstOrNull { (it.filter as? CaldavFilter)?.uuid == listUuid }
+                                        ?.filter
+                                    if (targetFilter != null) {
+                                        taskListViewModel?.setFilter(targetFilter)
+                                    }
+                                    // Unfold the picked task and its ancestors
+                                    // so the moved task is visible and not left
+                                    // behind a folded row.
+                                    chain.forEach { taskListViewModel?.toggleSubtasks(it, false) }
+                                },
                             )
                         } else {
                             LoadingPane()
@@ -1345,6 +1827,7 @@ fun App(
                 },
             )
             }
+            }
 
             // These two are siblings of NavDisplay rather than children of the task list entry, so
             // they survive navigation and would otherwise stay on top of whatever they navigated
@@ -1450,6 +1933,65 @@ fun App(
                 )
             }
 
+            if (showNewFilterTemplate) {
+                NewFilterTemplateDialog(
+                    onSelected = { index ->
+                        showNewFilterTemplate = false
+                        filterEditorTemplate = index
+                        filterEditorKey = UUIDHelper.newUUID()
+                    },
+                    onDismiss = { showNewFilterTemplate = false },
+                )
+            }
+
+            // Full-screen editor. A fresh key per open (like the new-tag dialog's uuid) so a
+            // cancelled edit doesn't hand the next open a view model full of stale state.
+            filterEditorKey?.let { key ->
+                val template = filterEditorTemplate
+                if (template != null) {
+                    val filterSettingsViewModel = koinViewModel<FilterSettingsViewModel>(
+                        key = key,
+                        parameters = {
+                            org.koin.core.parameter.parametersOf(isDarkChrome, null, template)
+                        },
+                    )
+                    // Hosted in a BasicAlertDialog, exactly like TagSettingsDialog: the dialog
+                    // applies the common M3 width convention (min/max width, centered) so the
+                    // editor pane tracks window width within those bounds instead of filling it.
+                    BasicAlertDialog(
+                        onDismissRequest = {
+                            filterEditorTemplate = null
+                            filterEditorKey = null
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        FilterSettingsScreen(
+                            viewModel = filterSettingsViewModel,
+                            onSave = { saved ->
+                                filterEditorTemplate = null
+                                filterEditorKey = null
+                                drawerViewModel?.updateFilters()
+                                taskListViewModel?.setFilter(CustomFilter(saved))
+                            },
+                            onDelete = {
+                                filterEditorTemplate = null
+                                filterEditorKey = null
+                                drawerViewModel?.updateFilters()
+                            },
+                            onNavigateBack = {
+                                filterEditorTemplate = null
+                                filterEditorKey = null
+                            },
+                            onSubscribe = {
+                                filterEditorTemplate = null
+                                filterEditorKey = null
+                                backStack.push(PricingDestination())
+                            },
+                        )
+                    }
+                }
+            }
+
             // A save started by a destroyed editor has no screen of its own left to report on, so
             // every save failure is reported here. The count is sticky rather than an event: on
             // Android the whole composition can be gone at the moment a teardown save fails, and
@@ -1508,8 +2050,15 @@ private fun TaskListChrome(
     canExpandSidebar: Boolean,
     visible: Boolean,
     onDrawerItemClick: (DrawerItem) -> Unit,
+    // Split-screen: Ctrl/Cmd-click contract for filter rows, forwarded to both drawer surfaces
+    // (SPEC-split-screen-lists.md). Null keeps ctrl-click behaving as a plain click.
+    onFilterCtrlClick: ((DrawerItem.Filter) -> Unit)? = null,
     onAddClick: (DrawerItem.Header) -> Unit,
     onCloudSignIn: () -> Unit,
+    onSidebarSearchCollapse: () -> Unit = {},
+    searchActive: Boolean,
+    onSearchActiveChange: (Boolean) -> Unit,
+    reduceAnimations: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1540,9 +2089,13 @@ private fun TaskListChrome(
                     drawerState = drawerState,
                     onQueryChange = { drawerViewModel?.setMenuQuery(it) },
                     onClick = onDrawerItemClick,
+                    // Split entry works from either drawer surface (modal sheet or sidebar).
+                    onFilterCtrlClick = onFilterCtrlClick,
                     onAddClick = onAddClick,
                     onErrorClick = { /* TODO: show sync error */ },
                     onSignIn = onCloudSignIn,
+                    searchActive = searchActive,
+                    onSearchActiveChange = onSearchActiveChange,
                     // Hoisted for the same reason as the sidebar's: this sheet is disposed every
                     // time the drawer closes, and it is not inside a nav entry whose saveable
                     // state the decorator would preserve.
@@ -1569,7 +2122,7 @@ private fun TaskListChrome(
     val showsModalDrawer = visible && !(wideLayout && canExpandSidebar)
     LaunchedEffect(showsModalDrawer) {
         if (!showsModalDrawer && materialDrawerState.isOpen) {
-            materialDrawerState.close()
+            materialDrawerState.closeReducing(reduceAnimations)
         }
     }
 
@@ -1584,8 +2137,10 @@ private fun TaskListChrome(
         Row(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = showSidebar,
-                enter = expandHorizontally(),
-                exit = shrinkHorizontally(),
+                // Fade, never width: expand/shrinkHorizontally walk the width through every
+                // intermediate value, re-laying out the drawer contents per frame.
+                enter = if (reduceAnimations) EnterTransition.None else fadeIn(tween(120)),
+                exit = if (reduceAnimations) ExitTransition.None else fadeOut(tween(120)),
             ) {
                 Box(
                     modifier = Modifier
@@ -1597,6 +2152,7 @@ private fun TaskListChrome(
                         drawerState = drawerState,
                         onQueryChange = { drawerViewModel?.setMenuQuery(it) },
                         onClick = onDrawerItemClick,
+                        onFilterCtrlClick = onFilterCtrlClick,
                         onAddClick = onAddClick,
                         onErrorClick = { /* TODO: show sync error */ },
                         onSignIn = onCloudSignIn,
@@ -1607,11 +2163,14 @@ private fun TaskListChrome(
                             if (canExpandSidebar) {
                                 onSetSidebarExpanded(true)
                             } else {
-                                scope.launch { materialDrawerState.open() }
+                                scope.launch { materialDrawerState.openReducing(reduceAnimations) }
                             }
                         },
+                        onSearchCollapse = onSidebarSearchCollapse,
                         listState = sidebarListState,
                         searchButtonInset = SearchButtonInset,
+                        searchActive = searchActive,
+                        onSearchActiveChange = onSearchActiveChange,
                     )
                     val sidebarScrimColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
                     StatusBarScrim(
@@ -1674,7 +2233,7 @@ private fun TaskListChrome(
         }
         // Last, so the drawer wins over everything underneath it while it is open.
         PlatformBackHandler(enabled = materialDrawerState.isOpen) {
-            scope.launch { materialDrawerState.close() }
+            scope.launch { materialDrawerState.closeReducing(reduceAnimations) }
         }
     }
 
@@ -1733,6 +2292,49 @@ private class AccountViewModelStoreOwner : ViewModel(), ViewModelStoreOwner {
     }
 }
 
+/**
+ * NavDisplay scene transition that swaps scenes with no animation - the list/detail pane slide
+ * and its single-pane equivalent. Used when the "Reduce animations" setting is on; without it the
+ * scene transition spec comes from the navigation3 library defaults, which animate on every
+ * scene change.
+ */
+private fun instantSceneTransition(): ContentTransform =
+    ContentTransform(EnterTransition.None, ExitTransition.None)
+
+/**
+ * NavEntry metadata that silences the pane animations owned by the navigation3 list/detail scene
+ * strategy. [instantSceneTransition] only covers NavDisplay's own scene transitions; the scene
+ * strategy renders its panes through an adaptive scaffold whose AnimatedPane reads enter/exit
+ * transitions and a bounds spec from the entry's metadata, falling back to the library's default
+ * PaneMotion slide when absent (that is the content slide still visible on open/close with the
+ * setting on). The keys are the scaffold's metadata keys, hardcoded because they are not exposed
+ * publicly; verified against navigation3-ui 1.1.7 / material3-adaptive 1.3.0 bytecode.
+ */
+private fun paneMotionMetadata(reduce: Boolean): Map<String, Any> =
+    if (!reduce) {
+        emptyMap()
+    } else {
+        mapOf(
+            "androidx.compose.material3.adaptive.layout.PaneMotion.enterTransition" to EnterTransition.None,
+            "androidx.compose.material3.adaptive.layout.PaneMotion.exitTransition" to ExitTransition.None,
+            "androidx.compose.material3.adaptive.layout.PaneMotion.boundsAnimationSpec" to snap<IntRect>(),
+        )
+    }
+
+/**
+ * Modal-drawer open/close that honours the "Reduce animations" setting. Material3's open()/close()
+ * always springs the slide and takes no animation spec on this version, so with the setting on we
+ * snap straight to the resting value instead - isOpen/isClosed flip synchronously and the drawer
+ * renders at its final offset on the next frame.
+ */
+private suspend fun DrawerState.openReducing(reduce: Boolean) {
+    if (reduce) snapTo(DrawerValue.Open) else animateTo(DrawerValue.Open, tween(80))
+}
+
+private suspend fun DrawerState.closeReducing(reduce: Boolean) {
+    if (reduce) snapTo(DrawerValue.Closed) else animateTo(DrawerValue.Closed, tween(80))
+}
+
 /** Placeholder for a pane whose view models are momentarily gone, so it never renders nothing. */
 @Composable
 private fun LoadingPane() {
@@ -1746,23 +2348,49 @@ private fun LoadingPane() {
 private fun TaskListScreen(
     viewModel: TaskListViewModel,
     drawerViewModel: DrawerViewModel,
+    listState: LazyListState,
     onSettingsClick: () -> Unit,
     onSubscribe: (String) -> Unit,
     onAddAccount: () -> Unit,
     onTaskClick: (TaskEditDestination) -> Unit,
     onCreateTask: () -> Unit,
     onMenuClick: () -> Unit,
+    searchActive: Boolean,
+    onSearchActiveChange: (Boolean) -> Unit,
+    // Split-screen role of this pane. Secondary: slim header with a remove button, no search
+    // bar, trimmed floating toolbar (SPEC-split-screen-lists.md P1).
+    paneRole: TaskPaneRole = TaskPaneRole.Primary,
+    // Move-into pick mode (see [pickTargetTaskId] in App): the edit pane's
+    // "Find existing task..." field is the search input ([pickQuery] live-
+    // filters these rows), this pane hides its own search bar, row taps pick
+    // instead of open, and the picked row is highlighted.
+    pickMode: Boolean = false,
+    pickParentFor: Long? = null,
+    pickedTaskId: Long? = null,
+    onPickTask: (TaskContainer) -> Unit = {},
+    pickQuery: String = "",
+    onPickModeBack: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val chipDataProvider = koinInject<ChipDataProvider>()
     val reporting = koinInject<Reporting>()
-    val sortViewModel = koinViewModel<SortSettingsViewModel>()
+    val perListSort by viewModel.perListSortEnabled.collectAsState()
+    // Per-list sorting (SPEC-settings-panes.md §3.4): the sort sheet edits the
+    // current filter's own override store when the per-list gate is on. The
+    // key includes both the filter and the gate so the VM (and therefore the
+    // store it writes) is re-created when either changes.
+    val sortViewModel = koinViewModel<SortSettingsViewModel>(
+        key = "${state.filter.key()}_perList${perListSort}",
+        parameters = { org.koin.core.parameter.parametersOf(state.filter.key(), perListSort) },
+    )
     val sortState by sortViewModel.state.collectAsState()
     var showSortSheet by remember { mutableStateOf(false) }
     var editListCalendarId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editTagUuid by rememberSaveable { mutableStateOf<String?>(null) }
+    var editFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
     val caldavDao = koinInject<CaldavDao>()
     val tagDataDao = koinInject<TagDataDao>()
+    val filterDao = koinInject<FilterDao>()
     val scope = rememberCoroutineScope()
     val isDark = isDarkTheme()
 
@@ -1771,9 +2399,11 @@ private fun TaskListScreen(
 
     val editableCaldavFilter = state.filter as? CaldavFilter
     val editableTagFilter = state.filter as? TagFilter
+    val editableCustomFilter = state.filter as? CustomFilter
 
     TaskListPane(
         state = state,
+        listState = listState,
         chipDataProvider = chipDataProvider,
         reporting = reporting,
         viewModel = viewModel,
@@ -1787,7 +2417,18 @@ private fun TaskListScreen(
         onListSettingsClick = { editableCaldavFilter?.let { editListCalendarId = it.calendar.id } },
         showTagSettings = editableTagFilter != null,
         onTagSettingsClick = { editableTagFilter?.let { editTagUuid = it.uuid } },
+        showFilterSettings = editableCustomFilter != null,
+        onFilterSettingsClick = { editableCustomFilter?.let { editFilterId = it.id } },
         onCreateTask = onCreateTask,
+        searchActive = searchActive,
+        onSearchActiveChange = onSearchActiveChange,
+        paneRole = paneRole,
+        pickMode = pickMode,
+        pickParentFor = pickParentFor,
+        pickedTaskId = pickedTaskId,
+        onPickTask = onPickTask,
+        pickQuery = pickQuery,
+        onPickModeBack = onPickModeBack,
         modifier = Modifier.fillMaxSize(),
     )
 
@@ -1797,6 +2438,7 @@ private fun TaskListScreen(
         sortState = sortState,
         sortViewModel = sortViewModel,
         completedAndHiddenEnabled = state.filter.supportsHiddenTasks(),
+        filter = state.filter,
     )
 
     editListCalendarId?.let { calendarId ->
@@ -1853,6 +2495,36 @@ private fun TaskListScreen(
             )
         }
     }
+
+    editFilterId?.let { id ->
+        val filter by produceState<org.tasks.data.entity.Filter?>(null, id) {
+            value = filterDao.getById(id)
+                ?: run { editFilterId = null; return@produceState }
+        }
+        filter?.let { f ->
+            FilterSettingsDialog(
+                filter = f,
+                isDark = isDark,
+                onDismiss = {
+                    editFilterId = null
+                    drawerViewModel.updateFilters()
+                },
+                onSaved = { saved ->
+                    editFilterId = null
+                    drawerViewModel.updateFilters()
+                    if (saved.id == f.id) {
+                        viewModel.setFilter(CustomFilter(saved))
+                    }
+                },
+                onDeleted = {
+                    editFilterId = null
+                    drawerViewModel.updateFilters()
+                    scope.launch { viewModel.setFilter(MyTasksFilter.create()) }
+                },
+                onSubscribe = onSubscribe,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1866,6 +2538,20 @@ private fun TaskEditEntry(
     filterTint: Int = 0,
     onOpenSubtask: (taskId: Long, remoteId: String, isDraft: Boolean) -> Unit,
     onClose: () -> Unit,
+    // Move-into pick state round-trip (owned in App, see the pick state there).
+    pickedExistingTask: PickedTask? = null,
+    onPickExistingOpen: (taskId: Long) -> Unit = {},
+    onPickFindFieldFocused: () -> Unit = {},
+    onPickQueryChange: (String) -> Unit = {},
+    onClearPickedExisting: () -> Unit = {},
+    onPickExistingCancel: () -> Unit = {},
+    // The move into an existing task has committed. [chain] is the picked
+    // task's own id plus its ancestors up to the root, in that order: the
+    // App scope switches the list to the target's list and expands the
+    // chain so the just-moved task is visible, not hidden behind folded
+    // rows. (Configurable later - see the feature's "show the new state"
+    // default.)
+    onMoveIntoCommitted: (listUuid: String, targetId: Long, chain: List<Long>) -> Unit = { _, _, _ -> },
 ) {
     val taskEditViewModel = koinViewModel<TaskEditViewModel> {
         org.koin.core.parameter.parametersOf(destination)
@@ -1882,6 +2568,13 @@ private fun TaskEditEntry(
         filterTint = filterTint,
         onOpenSubtask = onOpenSubtask,
         onClose = onClose,
+        pickedExistingTask = pickedExistingTask,
+        onPickExistingOpen = onPickExistingOpen,
+        onPickFindFieldFocused = onPickFindFieldFocused,
+        onPickQueryChange = onPickQueryChange,
+        onClearPickedExisting = onClearPickedExisting,
+        onPickExistingCancel = onPickExistingCancel,
+        onMoveIntoCommitted = onMoveIntoCommitted,
     )
 
     NewListDialogHost(
@@ -2101,6 +2794,7 @@ private fun resolvePersistedWidth(dragged: Dp, stored: Dp, maxWidth: Dp): Dp =
 @Composable
 private fun TaskListPane(
     state: TaskListViewModel.State,
+    listState: LazyListState,
     chipDataProvider: ChipDataProvider,
     reporting: org.tasks.analytics.Reporting,
     viewModel: TaskListViewModel,
@@ -2113,15 +2807,154 @@ private fun TaskListPane(
     onListSettingsClick: () -> Unit = {},
     showTagSettings: Boolean = false,
     onTagSettingsClick: () -> Unit = {},
+    showFilterSettings: Boolean = false,
+    onFilterSettingsClick: () -> Unit = {},
     onTaskClick: (TaskEditDestination) -> Unit,
     onCreateTask: () -> Unit,
+    searchActive: Boolean,
+    onSearchActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    // Split-screen: Secondary renders the slim remove-header instead of the top bar, hides
+    // the search affordances, and trims the floating toolbar (the caller also forces
+    // searchActive = false for secondary panes).
+    paneRole: TaskPaneRole = TaskPaneRole.Primary,
+    // Move-into pick mode (see the pick state in App): [pickParentFor] is the
+    // task being moved - the view model excludes it and its subtree from the
+    // results - and row taps pick instead of open. The search text is owned
+    // by the edit pane's "Find existing task..." field and arrives here as
+    // [pickQuery]; while pick mode runs this pane's own search bar stays
+    // hidden and the rows are just the live results.
+    pickMode: Boolean = false,
+    pickParentFor: Long? = null,
+    pickedTaskId: Long? = null,
+    onPickTask: (TaskContainer) -> Unit = {},
+    pickQuery: String = "",
+    onPickModeBack: () -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
+    val refreshState = rememberPullToRefreshState()
+    val backgroundWork = koinInject<BackgroundWork>()
+    val scope = rememberCoroutineScope()
+    // A mouse wheel or trackpad pull has no release event, and the box only requests
+    // a refresh on release. This completes such a pull from the box's own state, so a
+    // wheel pull that fills the indicator also requests the sync. See
+    // CompletePullToRefresh for details.
+    CompletePullToRefresh(refreshState, { state.syncOngoing }) {
+        scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
+    }
     val floatingToolbarScrollBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
         exitDirection = androidx.compose.material3.FloatingToolbarExitDirection.Bottom,
     )
     val density = androidx.compose.ui.platform.LocalDensity.current
+
+    // Vertical manual-sort moves (same parent only). Offered only when "My order" is the
+    // active sort for a CalDAV list and a task is selected; the plan is recomputed on
+    // every list change, so button state tracks the visible neighbours exactly.
+    val reorderer = koinInject<CaldavTaskReorderer>()
+    val subtaskTrees = koinInject<SubtaskTreeRegistry>()
+    val deletions by subtaskTrees.deletions.collectAsState(initial = emptyMap())
+    val manualSort = state.filter.supportsManualSort() &&
+        viewModel.queryPreferences(state.filter).isManualSort
+    val manualSortDataSource = (state.tasks as? TasksResults.Results)?.tasks
+    val selectedTaskId = state.selectedTaskId
+    val canMoveUp = manualSort && selectedTaskId != null &&
+        manualSortDataSource?.planManualSortMove(deletions, selectedTaskId, up = true) != null
+    val canMoveDown = manualSort && selectedTaskId != null &&
+        manualSortDataSource?.planManualSortMove(deletions, selectedTaskId, up = false) != null
+    val moveScope = rememberCoroutineScope()
+    fun moveSelectedTask(up: Boolean) {
+        val dataSource = manualSortDataSource ?: return
+        val taskId = selectedTaskId ?: return
+        moveScope.launch {
+            if (reorderer.move(dataSource, deletions, taskId, up)) {
+                viewModel.invalidate()
+            }
+        }
+    }
+
+    // Drag-to-reorder: the handle on each row reports the drop row on release; the
+    // planner + shared CaldavDao path commit it, exactly like the buttons (one move,
+    // one sync), and the list reloads once afterwards.
+    fun dropTask(taskId: Long, dropIndex: Int) {
+        val dataSource = manualSortDataSource ?: return
+        moveScope.launch {
+            reorderer.dropMove(dataSource, deletions, taskId, dropIndex)
+            // Always reload: a committed drop shows the new order, a rejected one
+            // (own subtree, section boundary) settles back to the data's order.
+            viewModel.invalidate()
+        }
+    }
+
+    // Drag-to-reparent: a release in the middle band of another row makes the dragged
+    // task a subtask of that row (appended to its children); the planner enforces the
+    // same-calendar / same-section / no-cycle rules, and a rejected drop settles back.
+    fun reparentTask(taskId: Long, targetTaskId: Long) {
+        val dataSource = manualSortDataSource ?: return
+        val targetIndex = dataSource.indexOf(targetTaskId) ?: return
+        moveScope.launch {
+            reorderer.reparentMove(dataSource, deletions, taskId, targetIndex)
+            viewModel.invalidate()
+        }
+    }
+
+    // Drag-to-outdent: an indented drag released to the left of the grab point moves
+    // the task one indent level shallower at the settled row (top level for a direct
+    // subtask); the planner enforces the same-section / own-subtree rules, and a
+    // rejected drop settles back.
+    fun outdentTask(taskId: Long, dropIndex: Int) {
+        val dataSource = manualSortDataSource ?: return
+        moveScope.launch {
+            reorderer.outdentMove(dataSource, deletions, taskId, dropIndex)
+            viewModel.invalidate()
+        }
+    }
+
+    // Task-list search. The open/closed mode is shared with the navigation drawer's search box
+    // (searchActive is owned by the task screen); the query stays local: this bar filters tasks
+    // via TaskListViewModel, the drawer's box filters the drawer's lists/tags.
+    var searchText by rememberSaveable { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun closeTaskSearch() {
+        onSearchActiveChange(false)
+    }
+
+    // The shared mode can be turned off from either column: focus the field when it opens, and
+    // when it closes clear the local query so queryFilterFor falls back to the active filter;
+    // null (not "") is required by the view model's tri-state contract (blank-not-null == My
+    // Tasks).
+    LaunchedEffect(searchActive, pickMode) {
+        if (searchActive && !pickMode) {
+            searchFocusRequester.requestFocus()
+        } else {
+            if (searchText.isNotEmpty()) {
+                searchText = ""
+                viewModel.setSearchQuery(null)
+            }
+            keyboardController?.hide()
+        }
+    }
+
+    // Pick mode drives the ordinary task search from the edit pane: the view
+    // model's exclusion keeps the picked-into task (and its subtree) out of
+    // the results - even before anything has been typed - so a task can
+    // never be chosen as its own ancestor. The effect only acts on mode
+    // transitions (and queries while in the mode): a no-op first run must not
+    // clobber a search query the view model restored from a previous session.
+    var wasPickMode by remember { mutableStateOf(false) }
+    LaunchedEffect(pickMode, pickParentFor, pickQuery) {
+        if (pickMode) {
+            if (!wasPickMode) {
+                wasPickMode = true
+                viewModel.setPickParent(pickParentFor)
+            }
+            viewModel.setSearchQuery(pickQuery.ifBlank { "" })
+        } else if (wasPickMode) {
+            wasPickMode = false
+            viewModel.setPickParent(null)
+            viewModel.setSearchQuery(null)
+        }
+    }
 
     var topBarHeight by remember { mutableStateOf(0.dp) }
     var topBarHeightPx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -2168,7 +3001,7 @@ private fun TaskListPane(
     // hidden. EmptyFilter is the placeholder held before the default list is seeded, not a list to
     // return to, so it is never recorded as the one being switched away from.
     var previousFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.filter) {
+    androidx.compose.runtime.LaunchedEffect(state.filter) {
         val filter = state.filter
         if (filter is EmptyFilter) {
             return@LaunchedEffect
@@ -2197,79 +3030,200 @@ private fun TaskListPane(
         // constraints from padded descendants (e.g. FloatingToolbar's 16.dp padding)
         // and from the ExitAlwaysFloatingToolbarScrollBehavior layout modifier.
         if (maxWidth < 48.dp || maxHeight < 48.dp) return@BoxWithConstraints
+        // Back collapses the task search bar, or - while pick mode runs and
+        // the bar is hidden - leaves pick mode via the edit pane.
+        PlatformBackHandler(enabled = searchActive || pickMode, onBack = {
+            if (pickMode) onPickModeBack() else closeTaskSearch()
+        })
+        val listTopPadding = topBarHeight
         when (val results = state.tasks) {
             is TasksResults.Loading -> Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
-            is TasksResults.Results -> TaskList(
-                tasks = results.tasks,
-                filter = state.filter,
-                chipDataProvider = chipDataProvider,
-                listState = listState,
-                topPadding = topBarHeight,
-                onTaskClick = { task -> onTaskClick(TaskEditDestination(task.id, task.uuid)) },
-                onCompleteTask = { task, newState ->
-                    viewModel.onCompleteTask(task, newState)
-                    if (newState) {
-                        reporting.completeTask("task_list")
-                    }
+            is TasksResults.Results -> PullToRefreshBox(
+                isRefreshing = state.syncOngoing,
+                onRefresh = {
+                    scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
                 },
-                onToggleGroup = { viewModel.toggleCollapsed(it) },
-                onToggleSubtasks = { id, collapsed ->
-                    viewModel.toggleSubtasks(id, collapsed)
+                // Desktop only: the box's own pull (nested-scroll/fling) path is
+                // disabled. With wheel and trackpad input it triggers on incidental
+                // top-edge residuals from normal scrolling. WheelPullToRefreshFallback
+                // is the desktop trigger instead; the box keeps hosting the indicator
+                // and its isRefreshing-driven animation (which also shows for automatic
+                // syncs). Android and iOS keep the native touch path.
+                enabled = !isDesktop,
+                // The default threshold (80.dp) requires 160.dp of physical input for a
+                // full pull (distanceFraction = input * 0.5 / threshold), which a trackpad
+                // swipe rarely produces before the fingers run off the pad. 40.dp halves
+                // that to a single firm swipe; the box's own touch trigger and the
+                // CompletePullToRefresh wheel completion both key off the same state.
+                threshold = 40.dp,
+                state = refreshState,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    SyncPullRefreshIndicator(
+                        state = refreshState,
+                        isRefreshing = state.syncOngoing,
+                        topBarHeight = topBarHeight,
+                    )
                 },
-                onFilterClick = { filter ->
-                    viewModel.setFilter(filter)
-                },
-                is24Hour = org.tasks.time.is24HourFormat(),
-            )
+            ) {
+                // The box's nested-scroll path only sees residuals from a list that
+                // claimed the wheel, so at the top of a list that cannot scroll up
+                // (e.g. one that fits the viewport) a wheel pull can never start.
+                // This hands exactly those orphaned wheel events to the same refresh
+                // state; see the fallback's KDoc for the library evidence.
+                WheelPullToRefreshFallback(
+                    state = refreshState,
+                    isRefreshing = state.syncOngoing,
+                    threshold = 40.dp,
+                ) {
+                    TaskList(
+                        tasks = results.tasks,
+                        filter = state.filter,
+                        chipDataProvider = chipDataProvider,
+                        listState = listState,
+                        topPadding = topBarHeight,
+                        bottomPadding =
+                            if (searchActive) 88.dp + SEARCH_BAR_HEIGHT + 8.dp else 88.dp,
+                        selectedTaskId = selectedTaskId,
+                        dragEnabled = manualSort,
+                        onTaskDrop = { taskId, dropIndex -> dropTask(taskId, dropIndex) },
+                        onTaskReparent = { taskId, targetTaskId -> reparentTask(taskId, targetTaskId) },
+                        onTaskOutdent = { taskId, dropIndex -> outdentTask(taskId, dropIndex) },
+                        onTaskClick = { task ->
+                            if (pickMode) {
+                                // Pick instead of open: the tap lands the destination in
+                                // the edit pane's panel; the rows stay put so another
+                                // row can be tapped to re-pick.
+                                onPickTask(task)
+                            } else {
+                                onTaskClick(TaskEditDestination(task.id, task.uuid))
+                            }
+                        },
+                        onCompleteTask = { task, newState ->
+                            viewModel.onCompleteTask(task, newState)
+                            if (newState) {
+                                reporting.completeTask("task_list")
+                            }
+                        },
+                        onToggleGroup = { viewModel.toggleCollapsed(it) },
+                        onToggleSubtasks = { id, collapsed ->
+                            viewModel.toggleSubtasks(id, collapsed)
+                        },
+                        onFilterClick = { filter ->
+                            viewModel.setFilter(filter)
+                        },
+                        is24Hour = org.tasks.time.is24HourFormat(),
+                        highlightedTaskId = pickedTaskId,
+                    )
+                }
+            }
         }
 
         val statusBarTop = platformStatusBarInsets().calculateTopPadding()
         val titleColor by animateColorAsState(
             targetValue = Color(themeColor.primaryColor),
-            animationSpec = ThemeColorSpring,
+            animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
             label = "titleContentColor",
         )
-        TopAppBar(
-            modifier = Modifier
-                .onSizeChanged { size ->
-                    topBarHeightPx = size.height.toFloat()
-                    topBarHeight = with(density) { size.height.toDp() }
-                }
-                .graphicsLayer { translationY = topBarOffsetPx },
-            windowInsets = WindowInsets(top = statusBarTop),
-            title = {
+        if (paneRole is TaskPaneRole.Secondary) {
+            // Split secondary pane: slim header — list title + remove button. The full top
+            // bar (settings menu, sort) belongs to the primary pane; the secondary needs
+            // only identity and an exit. Height reporting keeps the list's top padding and
+            // scrim geometry consistent with the primary.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBarTop)
+                    .onSizeChanged { size ->
+                        topBarHeightPx = size.height.toFloat()
+                        topBarHeight = with(density) { size.height.toDp() }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = state.filter.title.ifEmpty { "Tasks" },
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            },
-            actions = {
-                SettingsMenuButton(
-                    showListSettings = showListSettings,
-                    showTagSettings = showTagSettings,
-                    onSettingsClick = onSettingsClick,
-                    onListSettingsClick = onListSettingsClick,
-                    onTagSettingsClick = onTagSettingsClick,
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = titleColor,
-            ),
-        )
+                IconButton(onClick = { (paneRole as TaskPaneRole.Secondary).onRemove() }) {
+                    SymbolIcon(TasksIcons.CLEAR, contentDescription = "Remove split pane")
+                }
+            }
+        } else {
+            TopAppBar(
+                modifier = Modifier
+                    .onSizeChanged { size ->
+                        topBarHeightPx = size.height.toFloat()
+                        topBarHeight = with(density) { size.height.toDp() }
+                    }
+                    .graphicsLayer { translationY = topBarOffsetPx },
+                windowInsets = WindowInsets(top = statusBarTop),
+                title = {
+                    Text(
+                        text = state.filter.title.ifEmpty { "Tasks" },
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                actions = {
+                    SettingsMenuButton(
+                        showListSettings = showListSettings,
+                        showTagSettings = showTagSettings,
+                        showFilterSettings = showFilterSettings,
+                        onSettingsClick = onSettingsClick,
+                        onListSettingsClick = onListSettingsClick,
+                        onTagSettingsClick = onTagSettingsClick,
+                        onFilterSettingsClick = onFilterSettingsClick,
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = titleColor,
+                ),
+            )
+        }
+
+        if (searchActive && !pickMode) {
+            // The search bar sits at the bottom of the task column, below the tasks (which
+            // reserve bottom padding for it). It is independent of the navigation drawer's
+            // filter search: typing here filters tasks via TaskListViewModel.setSearchQuery
+            // (-> SearchFilter over all tasks), and the view model restores the active filter
+            // automatically when the query is cleared (null). It is hidden while pick mode
+            // runs: the edit pane's field is the search input then.
+            SearchBar(
+                modifier = Modifier
+                    .focusRequester(searchFocusRequester)
+                    .align(Alignment.BottomCenter)
+                    .platformNavigationBarsPadding()
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                text = searchText,
+                onTextChange = { newText ->
+                    searchText = newText
+                    viewModel.setSearchQuery(newText.ifBlank { null })
+                },
+                placeHolder = "Search", // TODO: use stringResource when kmp composeResources work for JVM
+                onCloseClicked = { closeTaskSearch() },
+                onSearchClicked = { keyboardController?.hide() },
+            )
+        }
 
         val scrimColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
         StatusBarScrim(color = scrimColor, modifier = Modifier.align(Alignment.TopCenter))
         NavigationBarScrim(color = scrimColor, modifier = Modifier.align(Alignment.BottomCenter))
 
         FloatingToolbar(
-            showMenuButton = showMenuButton,
+            showMenuButton = showMenuButton && paneRole !is TaskPaneRole.Secondary,
+            showSearchButton = paneRole !is TaskPaneRole.Secondary,
             onMenuClick = onMenuClick,
             onSortClick = onShowSortSheet,
             onAddClick = onCreateTask,
@@ -2277,10 +3231,23 @@ private fun TaskListPane(
             fabContainerColor = Color(themeColor.primaryColor),
             fabContentColor = Color(themeColor.onPrimaryColor),
             filterTint = state.filter.tint,
+            manualSort = manualSort,
+            canMoveUp = canMoveUp,
+            canMoveDown = canMoveDown,
+            onMoveUp = { moveSelectedTask(up = true) },
+            onMoveDown = { moveSelectedTask(up = false) },
+            searchActive = searchActive && !pickMode,
+            onSearchClick = {
+                // While pick mode runs the edit pane's field is the search
+                // input and this pane's bar stays hidden, so the shared
+                // toggle is inert rather than opening a bar that cannot be shown.
+                if (!pickMode) onSearchActiveChange(!searchActive)
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .platformNavigationBarsPadding()
-                .padding(16.dp),
+                .padding(16.dp)
+                .padding(bottom = if (searchActive) SEARCH_BAR_HEIGHT + 8.dp else 0.dp),
         )
     }
 }
@@ -2588,6 +3555,34 @@ private fun EtebaseListSettingsDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun FilterSettingsDialog(
+    filter: org.tasks.data.entity.Filter,
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+    onSaved: (org.tasks.data.entity.Filter) -> Unit,
+    onDeleted: () -> Unit,
+    onSubscribe: () -> Unit,
+) {
+    val viewModel = koinViewModel<FilterSettingsViewModel>(
+        key = "filter_settings_${filter.id}",
+        parameters = { org.koin.core.parameter.parametersOf(isDark, filter, null) },
+    )
+    BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        FilterSettingsScreen(
+            viewModel = viewModel,
+            onSave = onSaved,
+            onDelete = { onDeleted() },
+            onNavigateBack = onDismiss,
+            onSubscribe = { onSubscribe() },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun TagSettingsDialog(
     tagData: TagData,
     isDark: Boolean,
@@ -2641,8 +3636,16 @@ private fun SortSheetHost(
     sortState: SortSettingsViewModel.ViewState,
     sortViewModel: SortSettingsViewModel,
     completedAndHiddenEnabled: Boolean,
+    filter: Filter,
 ) {
     if (!showSortSheet) return
+
+    // Manual ("My order") sorting is available for filters that support it, the same gate
+    // the Android app uses. The order itself is synced from other devices (it is the
+    // `order` field written by apps that support drag-to-reorder); this sheet only selects
+    // whether to display tasks in that order.
+    val manualSortEnabled = filter.supportsManualSort()
+    val manualSort = manualSortEnabled && sortState.manualSort
 
     var showGroupPicker by remember { mutableStateOf(false) }
     var showSortPicker by remember { mutableStateOf(false) }
@@ -2667,7 +3670,7 @@ private fun SortSheetHost(
                 groupAscending = sortState.groupAscending,
                 completedAscending = sortState.completedAscending,
                 subtaskAscending = sortState.subtaskAscending,
-                manualSort = false,
+                manualSort = manualSort,
                 astridSort = false,
                 completedAtBottom = sortState.completedAtBottom,
                 showCompleted = sortState.showCompleted,
@@ -2719,11 +3722,11 @@ private fun SortSheetHost(
             scrimColor = Color.Transparent,
         ) {
             SortSheetContent(
-                manualSortEnabled = false,
+                manualSortEnabled = manualSortEnabled,
                 astridSortEnabled = false,
-                manualSortSelected = false,
+                manualSortSelected = manualSort,
                 selected = sortState.sortMode,
-                setManualSort = {},
+                setManualSort = { sortViewModel.setManual(it) },
                 setAstridSort = {},
                 onSelected = {
                     sortViewModel.setSortMode(it)
@@ -2778,10 +3781,23 @@ private fun SortSheetHost(
     }
 }
 
+/**
+ * Testing-only: the up/down manual-sort buttons in the floating toolbar. Drag-to-reorder
+ * is the intended affordance (the maintainer is allergic to buttons), so the buttons stay
+ * hidden for real users; the whole planning/commit path is identical, so flipping this
+ * constant re-enables them for manual testing if ever needed - and it is the shape a
+ * config option would take later, the same way "My order" is gated behind the sort sheet.
+ */
+internal const val SHOW_REORDER_BUTTONS_FOR_TESTING = false
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FloatingToolbar(
     showMenuButton: Boolean = true,
+    // Split secondary panes hide the search toggle: task search in split is primary-only
+    // in P1, and a second toggle on the right bar would make the drawer's shared search
+    // mode ambiguous.
+    showSearchButton: Boolean = true,
     onMenuClick: () -> Unit,
     onSortClick: () -> Unit,
     onAddClick: () -> Unit,
@@ -2789,21 +3805,34 @@ private fun FloatingToolbar(
     fabContainerColor: Color = Color.Unspecified,
     fabContentColor: Color = Color.Unspecified,
     filterTint: Int = 0,
+    manualSort: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    /** True while the task-list search bar (opened by the search FAB below) is shown. */
+    searchActive: Boolean = false,
+    onSearchClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val barColors = floatingBarColors(filterTint)
     val resolvedFabContainer by animateColorAsState(
         targetValue = fabContainerColor.takeOrElse { MaterialTheme.colorScheme.primaryContainer },
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
         label = "fabContainerColor",
     )
     val resolvedFabContent by animateColorAsState(
         targetValue = fabContentColor.takeOrElse { MaterialTheme.colorScheme.onPrimaryContainer },
-        animationSpec = ThemeColorSpring,
+        animationSpec = if (org.tasks.compose.LocalReduceAnimations.current) snap() else ThemeColorSpring,
         label = "fabContentColor",
     )
     HorizontalFloatingToolbar(
         expanded = true,
+        // The floatingActionButton slot is measured as a single 56dp square by
+        // HorizontalFloatingToolbar, so it can only host one FAB. The "New task" button lives here
+        // in its original location; the task-list search toggle moved to the icon-button row below
+        // (next to sort). A second FAB in this slot overflowed the 56dp box and clipped the add
+        // button off the right edge of the window on desktop.
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddClick,
@@ -2828,6 +3857,29 @@ private fun FloatingToolbar(
         IconButton(onClick = onSortClick) {
             SymbolIcon(TasksIcons.SWAP_VERT, contentDescription = "Sort")
         }
+        if (SHOW_REORDER_BUTTONS_FOR_TESTING && manualSort) {
+            // Testing aid for vertical manual-sort moves (upstream may prefer drag-only).
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                SymbolIcon(TasksIcons.KEYBOARD_ARROW_UP, contentDescription = "Move task up")
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                SymbolIcon(TasksIcons.KEYBOARD_ARROW_DOWN, contentDescription = "Move task down")
+            }
+        }
+        // Task-list search toggle. Kept out of the navigation drawer (whose search filters the
+        // drawer's own lists/tags); this is a separate, task-list search affordance that toggles
+        // the search bar hoisted to the top of the task list. Rendered as a toolbar icon button —
+        // not a second FAB — so it fits the fixed-size FAB slot model without clipping the add
+        // button.
+        if (showSearchButton) {
+            IconButton(onClick = onSearchClick) {
+                SymbolIcon(
+                    if (searchActive) TasksIcons.CLEAR else TasksIcons.SEARCH,
+                    contentDescription =
+                        if (searchActive) "Close search" else "Search tasks",
+                )
+            }
+        }
     }
 }
 
@@ -2848,12 +3900,25 @@ private fun SettingsScreen(
     val settingsState by proCardViewModel.state.collectAsState()
     val environmentLabel by proCardViewModel.environmentLabel.collectAsState()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val navigator = rememberListDetailPaneScaffoldNavigator<SettingsPane>()
     val scope = rememberCoroutineScope()
+
+    // The settings navigator is remembered via rememberSaveable with the library's default
+    // autoSaver, which can't serialize SettingsPane sealed objects — every state save crashed
+    // ("item at index N can't be saved: LookAndFeel"): activity onStop, and the NavDisplay
+    // teardown triggered by the reduce-animations key(). The remember*PaneScaffoldNavigator
+    // API exposes no custom-Saver hook (verified against material3-adaptive 1.3.0 bytecode),
+    // so run the subtree without a SaveableStateRegistry: rememberSaveable degrades to plain
+    // remember and the failing save never runs. Cost: the selected settings pane is not
+    // restored after process death.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null,
+    ) {
+    // Composed inside the null-registry provider so the navigator's rememberSaveable never
+    // registers a saver that could choke on SettingsPane values.
+    val navigator = rememberListDetailPaneScaffoldNavigator<SettingsPane>()
     val selectedContent = navigator.currentDestination
         ?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }
         ?.contentKey
-
     PlatformBackHandler(enabled = selectedContent != null) {
         scope.launch {
             if (!navigator.navigateBack(BackNavigationBehavior.PopLatest)) {
@@ -3042,6 +4107,18 @@ private fun SettingsScreen(
                             onNavigateBack = {
                                 scope.launch { navigator.navigateBack() }
                             },
+                            onCustomizeDrawer = {
+                                scope.launch {
+                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, org.tasks.compose.settings.SettingsDestination.DrawerCustomization)
+                                }
+                            },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.DrawerCustomization -> {
+                        org.tasks.compose.settings.DrawerCustomizationDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
                         )
                     }
                     is org.tasks.compose.settings.SettingsDestination.WorksWith -> {
@@ -3063,6 +4140,35 @@ private fun SettingsScreen(
                     }
                     is org.tasks.compose.settings.SettingsDestination.Debug -> {
                         org.tasks.compose.settings.DebugSettingsDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.TaskList -> {
+                        org.tasks.compose.settings.TaskListOptionsDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.TaskEdit -> {
+                        org.tasks.compose.settings.TaskEditOptionsDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
+                            onCustomizeClick = {
+                                scope.launch {
+                                    navigator.navigateTo(
+                                        ListDetailPaneScaffoldRole.Detail,
+                                        org.tasks.compose.settings.SettingsDestination.EditScreenCustomize,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.EditScreenCustomize -> {
+                        org.tasks.compose.settings.EditScreenCustomizationDetail(
                             onNavigateBack = {
                                 scope.launch { navigator.navigateBack() }
                             },
@@ -3169,6 +4275,7 @@ private fun SettingsScreen(
             }
         },
     )
+    }
 }
 
 private fun <T> MutableList<T>.replaceAllWith(item: T) {

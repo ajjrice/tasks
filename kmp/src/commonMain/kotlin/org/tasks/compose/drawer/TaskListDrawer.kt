@@ -9,8 +9,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import org.tasks.compose.LocalReduceAnimations
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -59,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -117,13 +121,26 @@ fun TaskListDrawer(
     drawerState: org.tasks.viewmodel.DrawerViewModel.State,
     onQueryChange: (String) -> Unit,
     onClick: (DrawerItem) -> Unit,
+    // Split-screen: a Ctrl/Cmd-clicked filter row opens (or removes) that list as the secondary
+    // split pane instead of switching the primary list. Null = ctrl-click behaves as a normal
+    // click (Android, previews).
+    onFilterCtrlClick: ((DrawerItem.Filter) -> Unit)? = null,
     onAddClick: (DrawerItem.Header) -> Unit,
     onErrorClick: () -> Unit,
     onSignIn: () -> Unit = {},
     expanded: Boolean = true,
     onExpandDrawer: () -> Unit = {},
+    onSearchCollapse: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     searchButtonInset: Dp = 16.dp,
+    /**
+     * Shared search mode, toggled by the task list's search button. The search box is shown only
+     * while this is on. Defaults to on so standalone users (Android, previews) keep their always-
+     * visible search box.
+     */
+    searchActive: Boolean = true,
+    /** Called when this drawer's search box is closed; turns the shared search mode off. */
+    onSearchActiveChange: (Boolean) -> Unit = {},
 ) {
     // The query lives in the view model, not here. Where the sidebar is pinned to a rail the modal
     // sheet's copy of this drawer is composed alongside the sidebar's, and a local copy let the two
@@ -133,31 +150,35 @@ fun TaskListDrawer(
     // is written means clearing it clears every copy at once.
     val query = drawerState.menuQuery
 
-    // Open because this copy was asked to open it, or because there is a query to show. Both copies
-    // filter by the same query, so a copy that mounts into a search already in progress has to show
-    // the field it is filtering by rather than results with nothing to explain them.
-    var searchRequested by remember { mutableStateOf(false) }
-    val searchExpanded = searchRequested || query.isNotBlank()
-
     // Only on a close, never on mounting already closed: the sheet is composed while shut, and a
     // copy that cleared on mount wiped the search the sidebar was showing every time a task was
     // opened or closed in that width band.
     var wasOpen by remember { mutableStateOf(drawerOpen) }
     LaunchedEffect(drawerOpen) {
         if (wasOpen && !drawerOpen) {
-            searchRequested = false
             onQueryChange("")
         }
         wasOpen = drawerOpen
     }
 
-    val arrangement = if (query.isNotBlank()) Arrangement.Bottom else Arrangement.Top
+    // The shared search mode was turned off (either column can close it): drop the query so the
+    // drawer shows all items again. Same only-on-a-real-close guard as above.
+    var wasSearchActive by remember { mutableStateOf(searchActive) }
+    LaunchedEffect(searchActive) {
+        if (wasSearchActive && !searchActive) {
+            onQueryChange("")
+        }
+        wasSearchActive = searchActive
+    }
     val displayedFilters = if (query.isNotBlank()) drawerState.searchItems else drawerState.drawerItems
     val systemBarPadding = WindowInsets.systemBars.asPaddingValues()
     val bottomNavPadding = systemBarPadding.calculateBottomPadding()
-    val topGutter = systemBarPadding.calculateTopPadding() + searchButtonInset
-    val bottomGutter = searchButtonInset + SearchButtonSize + SearchButtonGap + bottomNavPadding
-    Box(
+    // The drawer is drawn edge-to-edge behind the status bar, whose tint (StatusBarScrim) is
+    // painted by the hosting layout. The scrim only fixes legibility of the bar itself: the first
+    // row would still sit under the clock and system icons, so the list content starts below the
+    // status bar. Zero on platforms without one.
+    val statusBarPadding = systemBarPadding.calculateTopPadding()
+    Column(
         modifier = Modifier
             .testTag(TestTags.NAVIGATION_DRAWER)
             .fillMaxSize()
@@ -165,13 +186,14 @@ fun TaskListDrawer(
             .imePadding(),
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
             state = listState,
             contentPadding = PaddingValues(
-                top = topGutter,
-                bottom = bottomGutter,
+                top = statusBarPadding,
+                bottom = bottomNavPadding,
             ),
-            verticalArrangement = arrangement,
         ) {
             itemsIndexed(items = displayedFilters, key = { _, it -> it.key() }) { index, item ->
                 val isFirst = index == 0 ||
@@ -183,8 +205,14 @@ fun TaskListDrawer(
                 val cornerRadius = 16.dp
                 val shape = when {
                     isFirst && isLast -> RoundedCornerShape(cornerRadius)
-                    isFirst -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-                    isLast -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+                    isFirst -> RoundedCornerShape(
+                        topStart = cornerRadius,
+                        topEnd = cornerRadius
+                    )
+                    isLast -> RoundedCornerShape(
+                        bottomStart = cornerRadius,
+                        bottomEnd = cornerRadius
+                    )
                     else -> RoundedCornerShape(0.dp)
                 }
                 Surface(
@@ -201,7 +229,8 @@ fun TaskListDrawer(
                         is DrawerItem.Filter -> FilterItem(
                             item = item,
                             expanded = expanded,
-                            onClick = { onClick(item) }
+                            onClick = { onClick(item) },
+                            onCtrlClick = onFilterCtrlClick?.let { handler -> { handler(item) } },
                         )
                         is DrawerItem.Header -> HeaderItem(
                             item = item,
@@ -215,114 +244,31 @@ fun TaskListDrawer(
                             expanded = expanded,
                             onClick = onSignIn,
                             onExpandDrawer = onExpandDrawer,
-                        )
+            )
                     }
                 }
             }
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd),
-        ) {
-        SearchFab(
-            accentColor = rememberThemeColor(drawerState.selectedFilter?.tint ?: 0).primaryColor,
-            expanded = searchExpanded,
-            onExpandedChange = { searchRequested = it },
-            query = query,
-            onQueryChange = onQueryChange,
-            modifier = Modifier
-                .padding(bottom = searchButtonInset + bottomNavPadding),
-        )
-        }
-    }
-}
-
-@Composable
-private fun SearchFab(
-    accentColor: Int,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val focusRequester = remember { FocusRequester() }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                      else Color(accentColor),
-        animationSpec = ThemeColorSpring,
-        label = "containerColor",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (expanded) MaterialTheme.colorScheme.onSurface
-                      else Color(contentColor(accentColor)),
-        animationSpec = ThemeColorSpring,
-        label = "contentColor",
-    )
-    val elevation by animateDpAsState(
-        targetValue = if (expanded) 0.dp else 6.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "elevation",
-    )
-
-    Surface(
-        onClick = { if (!expanded) onExpandedChange(true) },
-        color = containerColor,
-        contentColor = contentColor,
-        shape = RoundedCornerShape(16.dp),
-        shadowElevation = elevation,
-        modifier = modifier.padding(horizontal = 16.dp),
-    ) {
-        AnimatedContent(
-            targetState = expanded,
-            transitionSpec = {
-                fadeIn(spring(stiffness = Spring.StiffnessMedium))
-                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
-                    .using(SizeTransform(clip = true) { _, _ ->
-                        spring(stiffness = Spring.StiffnessMedium)
-                    })
-            },
-            contentAlignment = Alignment.CenterEnd,
-        ) { isExpanded ->
-            if (isExpanded) {
-                SearchBar(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                    text = query,
-                    onTextChange = { onQueryChange(it) },
-                    placeHolder = stringResource(Res.string.search),
-                    onCloseClicked = {
-                        if (query.isNotEmpty()) {
-                            onQueryChange("")
-                        } else {
-                            onExpandedChange(false)
-                        }
-                    },
-                    onSearchClicked = {},
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(SearchButtonSize),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SymbolIcon(
-                        name = TasksIcons.SEARCH,
-                        contentDescription = stringResource(Res.string.search),
+        // The search box is part of the shared search mode toggled by the task list's search
+        // button. It is shown only while that mode is on and the drawer is wide enough for it:
+        // triggering search must never change the drawer's expand/collapse state, so in rail mode
+        // the box is simply not shown rather than expanding the drawer.
+        if (searchActive && expanded) {
+            SearchBar(
+                modifier = Modifier
+                    .padding(
+                        start = DrawerItemInset,
+                        end = DrawerItemInset,
+                        top = 8.dp,
+                        bottom = bottomNavPadding + 8.dp
                     )
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            delay(100)
-            focusRequester.requestFocus()
+                    .fillMaxWidth(),
+                text = query,
+                onTextChange = { onQueryChange(it) },
+                placeHolder = stringResource(Res.string.search),
+                onCloseClicked = { onSearchActiveChange(false) },
+                onSearchClicked = { _ -> },
+            )
         }
     }
 }
@@ -334,10 +280,21 @@ fun FilterItem(
     item: DrawerItem.Filter,
     expanded: Boolean = true,
     onClick: () -> Unit,
+    onCtrlClick: (() -> Unit)? = null,
 ) {
     val tooltipState = rememberTooltipState()
     val scope = rememberCoroutineScope()
     var hoverJob by remember { mutableStateOf<Job?>(null) }
+    // Split-screen: whether Ctrl/Cmd was held for the press currently in flight. Tracked on
+    // the Initial pass, which runs before the row's own clickable sees the event (parent pass
+    // order), so the click branch below always reads the flag for the press it is handling -
+    // and the tracker never intercepts anything: the clickable observes the identical stream.
+    // The modifier read itself is expect/actual (ctrlOrMetaDown): desktop-only, touch never
+    // sets it.
+    var modifierKeyDown by remember { mutableStateOf(false) }
+    val rowClick = {
+        if (modifierKeyDown && onCtrlClick != null) onCtrlClick() else onClick()
+    }
     TooltipBox(
         positionProvider = endTooltipPositionProvider(LocalLayoutDirection.current),
         tooltip = { if (!expanded) PlainTooltip { Text(item.title) } },
@@ -366,14 +323,29 @@ fun FilterItem(
                     }
                 }
             }
+            .pointerInput(onCtrlClick) {
+                if (onCtrlClick == null) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press ||
+                            event.type == PointerEventType.Release
+                        ) {
+                            modifierKeyDown = event.ctrlOrMetaDown
+                        }
+                    }
+                }
+            }
             .background(
-                if (item.selected)
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                else
-                    Color.Transparent
+                when {
+                    item.selected -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    // Split pane marker: distinct from the primary selection's highlight.
+                    item.splitSelected -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> Color.Transparent
+                }
             )
-            .clickable(onClick = onClick),
-        onClick = onClick,
+            .clickable(onClick = rowClick),
+        onClick = rowClick,
     ) {
         TasksIcon(
             label = item.icon,
@@ -388,8 +360,8 @@ fun FilterItem(
         )
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (LocalReduceAnimations.current) EnterTransition.None else fadeIn(),
+            exit = if (LocalReduceAnimations.current) ExitTransition.None else fadeOut(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(modifier = Modifier.width(16.dp))
@@ -557,8 +529,8 @@ private fun DrawerRow(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (LocalReduceAnimations.current) EnterTransition.None else fadeIn(),
+            exit = if (LocalReduceAnimations.current) ExitTransition.None else fadeOut(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(modifier = Modifier.width(16.dp))

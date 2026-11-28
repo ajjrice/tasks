@@ -81,8 +81,8 @@ class TaskListViewModel @Inject constructor(
     headerFormatter = headerFormatter,
     queryPreferences = preferences,
     isPerListSortEnabled = preferences.isPerListSortEnabled,
-    createSearchFilter = { query ->
-        SearchFilter(applicationContext.getString(R.string.FLA_search_filter, query), query)
+    createSearchFilter = { query, excluded ->
+        SearchFilter(applicationContext.getString(R.string.FLA_search_filter, query), query, excluded)
     },
     refreshFlow = composeRefreshBroadcaster.refreshes,
 ) {

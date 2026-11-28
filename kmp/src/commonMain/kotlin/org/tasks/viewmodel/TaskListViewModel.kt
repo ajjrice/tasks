@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -31,6 +32,7 @@ import org.tasks.filters.EmptyFilter
 import org.tasks.filters.Filter
 import org.tasks.filters.FilterImpl
 import org.tasks.filters.MyTasksFilter
+import org.tasks.filters.PickSearchFilter
 import org.tasks.filters.SearchFilter
 import org.tasks.filters.key
 import org.tasks.kmp.org.tasks.time.DateFormatter
@@ -81,9 +83,28 @@ open class TaskListViewModel(
     private val tasksPreferences: TasksPreferences,
     private val headerFormatter: HeaderFormatter,
     private val queryPreferences: QueryPreferences = DefaultQueryPreferences(),
+    /**
+     * Value of the per-list sorting gate at construction time. On desktop it
+     * is overridden at runtime by collecting the preference flow (see init):
+     * the desktop settings pane can flip the gate while this long-lived VM is
+     * running, and the list must re-query immediately. Android always passes
+     * its own static preference and never writes the desktop key, so there the
+     * flow stays at this value and the runtime collection is a no-op.
+     */
     private val isPerListSortEnabled: Boolean = false,
-    private val createSearchFilter: (String) -> Filter = { query ->
-        SearchFilter(title = query, query = query)
+    private val createSearchFilter: (String, Set<Long>) -> Filter = { query, excluded ->
+        SearchFilter(title = query, query = query, excludedTaskIds = excluded)
+    },
+    // Pick mode keeps the selected filter's scope in play (drawer switches
+    // narrow the pick search) instead of searching all tasks.
+    private val createPickSearchFilter: (Filter, String, Set<Long>) -> Filter = {
+        base, query, excluded ->
+        PickSearchFilter(
+            title = base.title,
+            base = base,
+            query = query,
+            excludedTaskIds = excluded,
+        )
     },
     refreshFlow: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
@@ -92,20 +113,102 @@ open class TaskListViewModel(
         val filter: Filter = EmptyFilter(),
         val now: Long = currentTimeMillis(),
         val searchQuery: String? = null,
+        // Non-null while the edit pane's "move into another task" panel is
+        // choosing an existing task: the search field then hides this task and
+        // its whole subtree so it cannot be picked as its own ancestor.
+        val pickParentFor: Long? = null,
+        val pickParentExcluded: Set<Long> = emptySet(),
         val tasks: TasksResults = TasksResults.Loading,
         val syncOngoing: Boolean = false,
         val collapsed: Set<Long> = setOf(SectionedDataSource.HEADER_COMPLETED),
+        val selectedTaskId: Long? = null,
+    )
+
+    /** The subset of [State] that the query pipeline and sectioning actually read. */
+    private data class QueryKey(
+        val filter: Filter,
+        val now: Long,
+        val searchQuery: String?,
+        val pickParentFor: Long?,
+        val pickParentExcluded: Set<Long>,
+        val collapsed: Set<Long>,
     )
 
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
 
+    private val _perListSortEnabled = MutableStateFlow(isPerListSortEnabled)
+    val perListSortEnabled: StateFlow<Boolean> = _perListSortEnabled.asStateFlow()
+
     fun setFilter(filter: Filter) {
-        _state.update { it.copy(filter = filter) }
+        // The selection belongs to the list being shown; switching lists starts unselected.
+        _state.update { it.copy(filter = filter, selectedTaskId = null) }
+    }
+
+    /**
+     * Single-selection state for the task list (M3 selection list: the selection is the
+     * list's own state, not a property of navigation). Selecting is one-way linked to
+     * opening a task - opening a task anywhere selects it - but the selection persists
+     * while the list is visible, so the highlighted row survives scrolling and editor
+     * closes.
+     */
+    fun selectTask(taskId: Long) {
+        _state.update { it.copy(selectedTaskId = taskId) }
     }
 
     fun setSearchQuery(query: String?) {
         _state.update { it.copy(searchQuery = query?.trim()) }
+    }
+
+    /**
+     * Enters or leaves pick-parent mode. While active, task search excludes
+     * [taskId] and every descendant, computed level-by-level with
+     * [TaskDao.getChildren].
+     */
+    suspend fun setPickParent(taskId: Long?) {
+        if (taskId == null) {
+            _state.update { it.copy(pickParentFor = null, pickParentExcluded = emptySet()) }
+            return
+        }
+        val excluded = mutableSetOf(taskId)
+        var frontier = listOf(taskId)
+        while (frontier.isNotEmpty()) {
+            val next = taskDao.getChildren(frontier).filterNot(excluded::contains)
+            excluded += next
+            frontier = next
+        }
+        _state.update { it.copy(pickParentFor = taskId, pickParentExcluded = excluded) }
+    }
+
+    /**
+     * The filter the list query actually uses. An active search (non-blank
+     * [State.searchQuery]) replaces the selected filter with a search over all
+     * tasks; a blank *non-null* query deliberately means "My Tasks".
+     *
+     * Pick-parent mode is different: the selected filter stays in play and the
+     * search runs WITHIN it (see [PickSearchFilter]), so while the edit pane's
+     * panel is open, choosing another list in the drawer narrows the pick
+     * candidates to that list, and the subtree exclusion applies from the
+     * first blank query on - before the user has typed anything - so a task
+     * can never be chosen as its own ancestor.
+     *
+     * Callers that don't want search semantics must pass `null`. The drawer's
+     * raw query string is `""`-initialised, so the UI wiring has to normalise
+     * it with `ifBlank { null }` before it reaches [setSearchQuery] - passing
+     * the raw blank string through permanently masks the selected filter with
+     * My Tasks and makes every list/tag/filter selection a no-op (regression
+     * introduced by the drawer search wiring, upstream PR #4803).
+     */
+    internal fun queryFilterFor(queriedState: State): Filter = when {
+        queriedState.pickParentFor != null ->
+            createPickSearchFilter(
+                queriedState.filter,
+                queriedState.searchQuery.orEmpty(),
+                queriedState.pickParentExcluded,
+            )
+        queriedState.searchQuery == null -> queriedState.filter
+        queriedState.searchQuery.isBlank() -> MyTasksFilter(title = "My Tasks")
+        else -> createSearchFilter(queriedState.searchQuery, queriedState.pickParentExcluded)
     }
 
     fun invalidate() {
@@ -123,7 +226,7 @@ open class TaskListViewModel(
     }
 
     fun queryPreferences(filter: Filter): QueryPreferences =
-        if (isPerListSortEnabled) {
+        if (_perListSortEnabled.value) {
             FilterPreferences(queryPreferences, tasksPreferences, filter.key())
         } else {
             queryPreferences
@@ -174,16 +277,34 @@ open class TaskListViewModel(
             .onEach { syncOngoing -> _state.update { it.copy(syncOngoing = syncOngoing) } }
             .launchIn(viewModelScope)
 
+        // Live per-list sorting gate: the desktop settings pane writes this
+        // preference while this long-lived VM is running, so pick it up and
+        // re-query instead of keeping the construction-time value. The value
+        // only changes when the preference changes (distinctUntilChanged), so
+        // steady state incurs no extra work. Android never writes this key,
+        // making this collection a no-op there.
+        tasksPreferences
+            .flow(TasksPreferences.taskListPerListSort, isPerListSortEnabled)
+            .distinctUntilChanged()
+            .onEach { enabled ->
+                if (enabled != _perListSortEnabled.value) {
+                    _perListSortEnabled.value = enabled
+                    invalidate()
+                }
+            }
+            .launchIn(viewModelScope)
+
         _state
-            .map { it.copy(tasks = TasksResults.Loading) }
+            // Only fields the query and sectioning read may trigger a refetch. Deriving the
+            // pipeline's input from the whole State meant that unrelated updates - flipping the
+            // sync indicator, changing the selected row - re-ran the full query and rebuilt the
+            // entire list (pattern ported from upstream tasks/tasks#4533).
+            .map { QueryKey(it.filter, it.now, it.searchQuery, it.pickParentFor, it.pickParentExcluded, it.collapsed) }
             .distinctUntilChanged()
             .throttleLatest(333)
+            .map { _state.value }
             .map { queriedState ->
-                val filter = when {
-                    queriedState.searchQuery == null -> queriedState.filter
-                    queriedState.searchQuery.isBlank() -> MyTasksFilter(title = "My Tasks")
-                    else -> createSearchFilter(queriedState.searchQuery)
-                }
+                val filter = queryFilterFor(queriedState)
                 val prefs = queryPreferences(filter)
                 Triple(taskDao.fetchTasks(getQuery(prefs, filter)), prefs, queriedState)
             }

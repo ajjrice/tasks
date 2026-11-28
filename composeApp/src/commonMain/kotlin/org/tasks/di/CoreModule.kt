@@ -1,5 +1,6 @@
 package org.tasks.di
 
+import org.tasks.viewmodel.EditScreenCustomizationViewModel
 import org.tasks.viewmodel.EtebaseAccountSettingsViewModel
 import org.tasks.viewmodel.CaldavAccountSettingsViewModel
 import org.tasks.viewmodel.TasksAccountViewModel
@@ -25,6 +26,8 @@ import org.tasks.caldav.metadata.TagMetadataEditor
 import org.tasks.caldav.metadata.TagMetadataSync
 import org.tasks.service.TaskMigrator
 import org.tasks.viewmodel.EtebaseCalendarSettingsViewModel
+import org.tasks.viewmodel.DrawerCustomizationViewModel
+import org.tasks.viewmodel.TaskListPreferencesViewModel
 import org.tasks.viewmodel.CaldavCalendarSettingsViewModel
 import org.tasks.viewmodel.MicrosoftListSettingsViewModel
 import org.tasks.viewmodel.TagSettingsViewModel
@@ -65,6 +68,7 @@ import org.tasks.data.TaskMover
 import org.tasks.data.TaskSaver
 import org.tasks.data.db.Database
 import org.tasks.data.entity.Alarm
+import org.tasks.data.entity.Filter
 import org.tasks.data.entity.Place
 import org.tasks.data.getOrCreateDefaultListFilter
 import org.tasks.extensions.guarded
@@ -89,9 +93,11 @@ import org.tasks.preferences.InstallId
 import org.tasks.preferences.LookAndFeelSettings
 import org.tasks.preferences.NotificationSettings
 import org.tasks.preferences.PreferencesSnapshot
+import org.tasks.preferences.FilterPreferences
 import org.tasks.preferences.QueryPreferences
 import org.tasks.preferences.TaskDefaultSettings
 import org.tasks.preferences.TasksPreferences
+import org.tasks.viewmodel.TaskEditPreferencesViewModel
 import org.tasks.preferences.adjustForQuietHours
 import org.tasks.preferences.isCurrentlyQuietHours
 import org.tasks.preferences.toAlarmJson
@@ -128,6 +134,7 @@ val coreModule: Module = module {
     single { UpgradeState() }
     single { PendingTaskSaves(get()) }
     single { org.tasks.TaskRequests() }
+    single { org.tasks.selection.SelectedTaskStore() }
     single { Json { ignoreUnknownKeys = true } }
     single { get<Database>().caldavDao() }
     single { get<Database>().taskDao() }
@@ -147,6 +154,7 @@ val coreModule: Module = module {
     single { get<Database>().taskAttachmentDao() }
     single { get<Database>().taskListMetadataDao() }
     single { get<Database>().dirtyDao() }
+    single { org.tasks.filters.FilterCriteriaProvider(get(), get()) }
     single { ComposeRefreshBroadcaster() }
     factory<RefreshBroadcaster> { get<ComposeRefreshBroadcaster>() }
     factory<LocationService> {
@@ -317,6 +325,8 @@ val coreModule: Module = module {
                 tasksPreferences.set(TasksPreferences.dynamicColor, value)
             override suspend fun setMarkdown(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.markdown, value)
+            override suspend fun setReduceAnimations(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.reduceAnimations, value)
             override suspend fun setOpenLastViewedList(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.openLastViewedList, value)
             override suspend fun setDefaultOpenFilter(value: String?) =
@@ -365,7 +375,7 @@ val coreModule: Module = module {
     factory<org.tasks.compose.drawer.DrawerConfiguration> {
         val tasksPreferences = get<TasksPreferences>()
         object : org.tasks.compose.drawer.DrawerConfiguration {
-            override val canCreateFilters: Boolean get() = false
+            override val canCreateFilters: Boolean get() = true
             override val canCreateTags: Boolean get() = true
             override val canCreatePlaces: Boolean get() = false
             override val filtersEnabled: Boolean
@@ -480,12 +490,49 @@ val coreModule: Module = module {
         )
     }
     viewModel {
+        DrawerCustomizationViewModel(
+            filterProvider = get(),
+            caldavDao = get(),
+            tagDataDao = get(),
+            locationDao = get(),
+            filterDao = get(),
+            tagMetadataSync = get(),
+            syncAdapters = get(),
+            refreshBroadcaster = get(),
+        )
+    }
+    viewModel {
+        TaskListPreferencesViewModel(
+            tasksPreferences = get(),
+        )
+    }
+    viewModel {
         LookAndFeelViewModel(
             appPreferences = get(),
             platformConfiguration = get(),
             refreshBroadcaster = get(),
             persistenceScope = get(),
             filterCodec = get(),
+        )
+    }
+    viewModel { params ->
+        CustomRecurrenceViewModel(
+            rrule = params.get<String>(),
+            dueDate = params.get<Long>(),
+            accountType = params.get<Int>(),
+        )
+    }
+    viewModel { params ->
+        org.tasks.filters.FilterSettingsViewModel(
+            filterCriteriaProvider = get(),
+            filterDao = get(),
+            taskDao = get(),
+            purchaseState = get(),
+            isDark = params.get(),
+            // getOrNull: a null literal in parametersOf carries no type for Koin's
+            // class-based matching, so params.get<Filter?>() would throw for new filters.
+            initialFilter = params.getOrNull<Filter>(),
+            templateIndex = params.getOrNull<Int>(),
         )
     }
     viewModel { params ->
@@ -692,6 +739,7 @@ val coreModule: Module = module {
         )
     }
     single<QueryPreferences> { DataStoreQueryPreferences(get()) }
+    single { org.tasks.compose.tasklist.CaldavTaskReorderer(get(), get()) }
     viewModel {
         TaskListViewModel(
             taskDao = get(),
@@ -702,6 +750,8 @@ val coreModule: Module = module {
             tasksPreferences = get(),
             headerFormatter = get(),
             queryPreferences = get(),
+            isPerListSortEnabled =
+                runBlocking { get<TasksPreferences>().get(TasksPreferences.taskListPerListSort, false) },
             refreshFlow = get<ComposeRefreshBroadcaster>().refreshes,
         )
     }
@@ -723,6 +773,7 @@ val coreModule: Module = module {
             alarmDao = get(),
             alarmService = get(),
             appPreferences = get(),
+            tasksPreferences = get(),
             externalScope = get(),
             pendingSaves = get(),
             taskCompleter = get(),
@@ -732,6 +783,18 @@ val coreModule: Module = module {
             refreshFlow = get<ComposeRefreshBroadcaster>().refreshes,
         )
     }
+    viewModel {
+        TaskEditPreferencesViewModel(
+            tasksPreferences = get(),
+        )
+    }
+    // Single (not viewModel-scoped) so the task edit screen and the "Customize edit
+    // screen" settings screen observe the same live state.
+    single {
+        EditScreenCustomizationViewModel(
+            tasksPreferences = get(),
+        )
+    }
     viewModel { ReminderControlSetViewModel() }
     viewModel {
         TagPickerViewModel(
@@ -739,9 +802,21 @@ val coreModule: Module = module {
             syncAdapters = get(),
         )
     }
-    viewModel {
+    viewModel { params ->
+        // Per-list sorting (native parity, see SPEC-settings-panes.md §3.4):
+        // when the desktop per-list sort gate is on and a filter key is
+        // provided, the sort sheet edits that filter's sparse overrides
+        // (FilterPreferences) instead of the global preferences.
+        val filterKey: String? = params.getOrNull()
+        val perListSortEnabled: Boolean = params.get()
+        val preferences: QueryPreferences =
+            if (perListSortEnabled && filterKey != null) {
+                FilterPreferences(get(), get(), filterKey)
+            } else {
+                get()
+            }
         SortSettingsViewModel(
-            preferences = get(),
+            preferences = preferences,
             reporting = get(),
             refreshBroadcaster = get(),
         )
@@ -797,6 +872,7 @@ internal fun PreferencesSnapshot.lookAndFeelSettings() = LookAndFeelSettings(
     themeColor = get(TasksPreferences.themeColor, lookAndFeelDefaults.themeColor),
     dynamicColor = get(TasksPreferences.dynamicColor, lookAndFeelDefaults.dynamicColor),
     markdown = get(TasksPreferences.markdown, lookAndFeelDefaults.markdown),
+    reduceAnimations = get(TasksPreferences.reduceAnimations, lookAndFeelDefaults.reduceAnimations),
     openLastViewedList = get(
         TasksPreferences.openLastViewedList,
         lookAndFeelDefaults.openLastViewedList

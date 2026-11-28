@@ -22,12 +22,15 @@ import org.tasks.CommonParcelable
 import org.tasks.CommonParcelize
 import org.tasks.data.entity.CaldavAccount
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.EPr_customize_edit_screen
 import tasks.kmp.generated.resources.EPr_edit_screen_options
 import tasks.kmp.generated.resources.add_account
 import tasks.kmp.generated.resources.backup_BPr_header
 import tasks.kmp.generated.resources.date_and_time
 import tasks.kmp.generated.resources.debug
 import tasks.kmp.generated.resources.about
+import tasks.kmp.generated.resources.local_lists
+import tasks.kmp.generated.resources.customize_drawer
 import tasks.kmp.generated.resources.mcp_server
 import tasks.kmp.generated.resources.navigation_drawer
 import tasks.kmp.generated.resources.notifications
@@ -55,9 +58,13 @@ sealed class SettingsDestination(val titleRes: StringResource) : SettingsPane {
     @CommonParcelize
     data object TaskEdit : SettingsDestination(Res.string.EPr_edit_screen_options)
     @CommonParcelize
+    data object EditScreenCustomize : SettingsDestination(Res.string.EPr_customize_edit_screen)
+    @CommonParcelize
     data object DateAndTime : SettingsDestination(Res.string.date_and_time)
     @CommonParcelize
     data object NavigationDrawer : SettingsDestination(Res.string.navigation_drawer)
+    @CommonParcelize
+    data object DrawerCustomization : SettingsDestination(Res.string.customize_drawer)
     @CommonParcelize
     data object Backups : SettingsDestination(Res.string.backup_BPr_header)
     @CommonParcelize

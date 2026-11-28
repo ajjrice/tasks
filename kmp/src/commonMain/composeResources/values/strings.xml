@@ -9,6 +9,7 @@
     <string name="upgrading_title">Updating Tasks.org</string>
     <string name="upgrading_description">This may take a moment</string>
     <string name="filter_my_tasks">My Tasks</string>
+    <string name="filter_all_tasks">All Tasks</string>
     <string name="filter_notifications">Notifications</string>
     <string name="filter_snoozed">Snoozed</string>
     <string name="filter_timer">Tasks Being Timed</string>
@@ -183,11 +184,39 @@
     <string name="notifications">Notifications</string>
     <string name="task_defaults">Task defaults</string>
     <string name="task_list_options">Task list options</string>
+    <string name="font_size">Font size</string>
+    <string name="row_spacing">Row spacing</string>
+    <string name="EPr_fullTask_title">Show full task title</string>
+    <string name="show_description">Show description</string>
+    <string name="show_full_description">Show full description</string>
+    <string name="linkify">Show links</string>
+    <string name="linkify_description">Add links to websites, addresses, and phone numbers</string>
+    <string name="per_list_sort_title">Per-list sorting</string>
+    <string name="per_list_sort_summary">Remember sort and group settings for each list independently</string>
+    <string name="chips">Chips</string>
+    <string name="chip_appearance">Chip appearance</string>
+    <string name="chip_appearance_text_and_icon">Text and icon</string>
+    <string name="chip_appearance_text_only">Text only</string>
+    <string name="chip_appearance_icon_only">Icon only</string>
+    <string name="places">Places</string>
+    <string name="lists">Lists</string>
+    <string name="tags">Tags</string>
     <string name="EPr_edit_screen_options">Edit screen options</string>
+    <string name="EPr_customize_edit_screen">Customize edit screen</string>
+    <string name="EPr_customize_edit_screen_summary">Reorder or hide the rows on the task edit screen</string>
+    <string name="EPr_edit_section_reminders">Reminders</string>
+    <string name="EPr_edit_section_repeat">Repeats</string>
+    <string name="EPr_edit_section_tags">Tags</string>
+    <string name="EPr_edit_section_priority">Priority</string>
+    <string name="EPr_edit_section_description">Description</string>
+    <string name="escape_key_saves_task">Escape key saves task</string>
+    <string name="escape_key_saves_task_summary">What pressing Escape does when the editor is open: on, save the task; off, discard unsaved changes, asking for confirmation first. The back arrow always saves.</string>
     <string name="date_and_time">Date and time</string>
     <string name="navigation_drawer">Navigation drawer</string>
+    <string name="reset_order">Reset sort order</string>
     <string name="customize_drawer">Customize drawer</string>
     <string name="customize_drawer_summary">Drag and drop to rearrange menu items</string>
+    <string name="reset_edit_order">Reset order</string>
     <string name="hide_unused_tags">Hide unused tags</string>
     <string name="hide_unused_places">Hide unused places</string>
     <string name="backup_BPr_header">Backups</string>
@@ -216,6 +245,7 @@
     <string name="mcp_tools_group_places">Places</string>
     <string name="mcp_tools_group_reminders">Reminders</string>
     <string name="mcp_tools_group_accounts">Sync accounts</string>
+    <string name="mcp_tools_group_filters">Filters</string>
     <string name="mcp_connect">Connect an assistant</string>
     <string name="mcp_connect_summary">Copy this into your assistant, then restart it. The token is already included, so keep it private.</string>
     <string name="mcp_copy">Copy</string>
@@ -420,6 +450,7 @@
     <string name="new_list">Create new list</string>
     <string name="new_tag">Create new tag</string>
     <string name="new_filter">Create new filter</string>
+    <string name="custom_filters">Custom filters</string>
     <string name="new_place">Create new place</string>
     <string name="enter_tag_name">Enter tag name</string>
     <string name="add_tag">Add tag</string>
@@ -441,6 +472,7 @@
     <string name="share">Share</string>
     <string name="list_settings">List settings</string>
     <string name="tag_settings">Tag settings</string>
+    <string name="filter_settings">Filter settings</string>
     <string name="reinitialize_account">Reinitialize</string>
     <string name="gtasks_GLA_errorIOAuth">Sorry, we had trouble communicating with Google servers. Please try again later.</string>
     <string name="local_list_title">This is a local list</string>
@@ -585,6 +617,7 @@
     <string name="repeat_type_due_description">The task repeats based on when it was supposed to be done</string>
     <string name="repeat_type_completion_description">The task repeats based on when you actually finished it</string>
     <string name="no_title">(No title)</string>
+    <string name="parent_breadcrumb">In</string>
     <string name="when_started">When started</string>
     <string name="when_due">When due</string>
     <string name="when_overdue">When overdue</string>
@@ -712,6 +745,8 @@
     <string name="launcher_icon">Launcher icon</string>
     <string name="markdown">Markdown</string>
     <string name="markdown_description">Enable Markdown in title and description</string>
+    <string name="reduce_animations">Reduce animations</string>
+    <string name="reduce_animations_description">Disable pane slide transitions and other non-essential animations for snappier response on slower devices</string>
     <string name="on_launch">On launch</string>
     <string name="open_last_viewed_list">Open last viewed list</string>
     <string name="settings_localization">Localization</string>
@@ -731,4 +766,55 @@
     <string name="trusted_certificates_reset">Trusted certificates reset</string>
     <string name="upgrade_blurb_1">Hi! My name is Alex. I am the independent developer behind Tasks.org</string>
     <string name="upgrade_blurb_2">I have spent thousands of hours working on Tasks.org, and I publish all of the source code online for free. In order to support my work some features require a subscription</string>
+
+    <!-- Custom filter creation (ported from the Android app's res/values/strings.xml) -->
+    <string name="BFE_Active">My Tasks</string>
+    <string name="FLA_new_filter">Create new filter</string>
+    <string name="CFC_tag_text">Tag: ?</string>
+    <string name="CFC_tag_name">Tag…</string>
+    <string name="CFC_tag_contains_text">Tag name contains: ?</string>
+    <string name="CFC_tag_contains_name">Tag name contains…</string>
+    <string name="CFC_dueBefore_text">Due By: ?</string>
+    <string name="CFC_dueBefore_name">Due By…</string>
+    <string name="CFC_startBefore_text">Start by: ?</string>
+    <string name="CFC_startBefore_name">Start by…</string>
+    <string name="CFC_importance_text">Priority at least ?</string>
+    <string name="CFC_importance_name">Priority…</string>
+    <string name="CFC_title_contains_text">Title contains: ?</string>
+    <string name="CFC_title_contains_name">Title contains…</string>
+    <string name="CFC_gtasks_list_text">In List: ?</string>
+    <string name="CFC_list_name">In list…</string>
+    <string name="filter_criteria_unstarted">Not started</string>
+    <string name="custom_filter_has_subtask">Has subtasks</string>
+    <string name="custom_filter_is_subtask">Is subtask</string>
+    <string name="custom_filter_has_reminder">Has reminder</string>
+    <string name="custom_filter_and">AND</string>
+    <string name="custom_filter_or">OR</string>
+    <string name="custom_filter_not">NOT</string>
+    <string name="name">Name</string>
+    <string name="custom_filter_criteria">Filter criteria</string>
+    <string name="CFA_button_add">Add Criteria</string>
+    <string name="filter_today_only">Today only</string>
+    <string name="filter_after_today">After today</string>
+    <string name="filter_any_start_date">Any start date</string>
+    <string name="filter_any_due_date">Any due date</string>
+    <string name="filter_no_tags">No tags</string>
+    <string name="filter_eisenhower_box_1">Important and urgent</string>
+    <string name="filter_eisenhower_box_2">Important and not urgent</string>
+    <string name="filter_eisenhower_box_3">Not important and urgent</string>
+    <string name="filter_eisenhower_box_4">Not important and not urgent</string>
+    <string name="next_month">Next Month</string>
+    <string name="now">Now</string>
+
+    <!-- Move into new parent task (desktop edit pane) -->
+    <string name="make_parent_task">Move into new task</string>
+    <string name="make_parent_task_title">Create new task...</string>
+    <string name="make_parent_task_panel_title">This task will become a subtask of:</string>
+    <string name="existing_task_placeholder">Find existing task...</string>
+    <string name="delete_tree_title">These tasks will be deleted</string>
+    <string name="delete_tree_protected">protected — not deleted</string>
+    <plurals name="delete_n_tasks">
+        <item quantity="one">Delete %1$d task</item>
+        <item quantity="other">Delete %1$d tasks</item>
+    </plurals>
 </resources>

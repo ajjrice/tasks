@@ -126,6 +126,11 @@ open class LookAndFeelViewModel(
         persist { appPreferences.setMarkdown(enabled) }
     }
 
+    fun setReduceAnimations(enabled: Boolean) {
+        settings = settings.copy(reduceAnimations = enabled)
+        persist { appPreferences.setReduceAnimations(enabled) }
+    }
+
     fun setOpenLastViewedList(enabled: Boolean) {
         settings = settings.copy(openLastViewedList = enabled)
         persist { appPreferences.setOpenLastViewedList(enabled) }

@@ -87,6 +87,7 @@ data class LookAndFeelSettings(
     val themeColor: Int = ColorProvider.BLUE_500,
     val dynamicColor: Boolean = false,
     val markdown: Boolean = false,
+    val reduceAnimations: Boolean = false,
     val openLastViewedList: Boolean = true,
     val defaultOpenFilter: String? = null,
     val languageTag: String? = null,
@@ -191,6 +192,7 @@ interface AppPreferences {
     suspend fun setThemeColor(value: Int)
     suspend fun setDynamicColor(value: Boolean)
     suspend fun setMarkdown(value: Boolean)
+    suspend fun setReduceAnimations(value: Boolean)
     suspend fun setOpenLastViewedList(value: Boolean)
     suspend fun setDefaultOpenFilter(value: String?)
     suspend fun setLanguageTag(value: String?)

@@ -17,8 +17,11 @@ class DesktopMcpServerController(
     private val preferences: TasksPreferences,
     private val encryption: KeyStoreEncryption,
     private val api: DatabaseTasksApi,
+    private val filters: DatabaseFiltersApi,
     private val analytics: org.tasks.analytics.Analytics,
     private val scope: CoroutineScope,
+    private val requests: org.tasks.TaskRequests,
+    private val selection: org.tasks.selection.SelectedTaskStore,
 ) : McpServerController {
 
     private val logger = Logger.withTag(TAG)
@@ -125,8 +128,11 @@ class DesktopMcpServerController(
             token = { token },
             permissions = permissions,
             api = api,
+            filters = filters,
             log = log,
             analytics = analytics,
+            requests = requests,
+            selection = selection,
             onStateChange = { running, error ->
                 _state.update {
                     it.copy(

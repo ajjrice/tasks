@@ -301,6 +301,8 @@ class MainSettingsComposeFragment : Fragment() {
             SettingsDestination.WorksWith -> WorksWith()
             SettingsDestination.HelpAndFeedback -> HelpAndFeedback()
             SettingsDestination.Debug -> Debug()
+            SettingsDestination.DrawerCustomization -> return
+            SettingsDestination.EditScreenCustomize -> return
             SettingsDestination.McpServer -> return
         }
         viewLifecycleOwner.lifecycleScope.launch {

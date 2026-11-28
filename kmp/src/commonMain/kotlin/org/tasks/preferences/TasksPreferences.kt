@@ -86,6 +86,27 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         return applied
     }
 
+    /**
+     * Atomically writes [value] for [key] only if no value is stored yet, so a
+     * caller can seed a platform-specific default exactly once without a
+     * read-then-write race and without clobbering a value the user (or a
+     * later seed) already set. Returns true if it seeded.
+     */
+    suspend fun <T> ifUnset(key: Preferences.Key<T>, value: T): Boolean {
+        var seeded = false
+        dataStore.edit {
+            if (it[key] == null) {
+                it[key] = value
+                seeded = true
+            }
+        }
+        return seeded
+    }
+
+    /**
+     * Returns the stored value for [key] if it is non-blank, otherwise stores and
+     * returns [value]. Materialises a generated value (e.g. an install id) exactly once.
+     */
     suspend fun getOrCreate(key: Preferences.Key<String>, value: String): String {
         var current: String? = null
         dataStore.edit { prefs ->
@@ -140,6 +161,32 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val collectStatistics = booleanPreferencesKey("collect_statistics")
         val posthogAnonymousId = stringPreferencesKey("posthog_anonymous_id")
         val sidebarExpanded = booleanPreferencesKey("sidebar_expanded")
+
+        // Task list options pane (desktop settings; Android uses its own SharedPreferences)
+        val taskListFontSize = intPreferencesKey("task_list_font_size")
+        val taskListRowSpacing = intPreferencesKey("task_list_row_spacing")
+        val taskListShowFullTitle = booleanPreferencesKey("task_list_show_full_title")
+        val taskListShowDescription = booleanPreferencesKey("task_list_show_description")
+        val taskListShowFullDescription = booleanPreferencesKey("task_list_show_full_description")
+        val taskListShowLinks = booleanPreferencesKey("task_list_show_links")
+        val taskListPerListSort = booleanPreferencesKey("task_list_per_list_sort")
+        val taskListChipAppearance = intPreferencesKey("task_list_chip_appearance")
+        val taskListSubtaskChips = booleanPreferencesKey("task_list_subtask_chips")
+        val taskListStartDateChips = booleanPreferencesKey("task_list_start_date_chips")
+        val taskListPlaceChips = booleanPreferencesKey("task_list_place_chips")
+        val taskListListChips = booleanPreferencesKey("task_list_list_chips")
+        val taskListTagChips = booleanPreferencesKey("task_list_tag_chips")
+
+        // Edit screen options pane (desktop settings; Android uses its own SharedPreferences).
+        // Every read path keeps the native default (false); the desktop seeds true on first
+        // launch so its historical Escape-to-save back behaviour remains the default.
+        val taskEditBackButtonSaves = booleanPreferencesKey("task_edit_back_button_saves")
+
+        // Customize edit screen: JSON array of {"id","enabled"} entries in the user's
+        // display order (hidden rows stay in the list so re-enabling restores their spot).
+        // A null/absent value means the canonical order with every section enabled.
+        val editScreenSections = stringPreferencesKey("edit_screen_sections")
+
         val sidebarWidth = intPreferencesKey("sidebar_width")
         val taskListPaneWidth = intPreferencesKey("task_list_pane_width")
         val localListBannerDismissed = booleanPreferencesKey("local_list_banner_dismissed")
@@ -193,6 +240,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val themeColor = intPreferencesKey("theme_color")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val markdown = booleanPreferencesKey("markdown")
+        val reduceAnimations = booleanPreferencesKey("reduce_animations")
         val openLastViewedList = booleanPreferencesKey("open_last_viewed_list")
         val defaultOpenFilter = stringPreferencesKey("default_open_filter")
         val lastViewedList = stringPreferencesKey("last_viewed_list")
