@@ -2101,6 +2101,12 @@ private fun TaskListChrome(
 ) {
     val scope = rememberCoroutineScope()
 
+    // Escape-cancel for manual-sort drags: a dragging pane claims this channel, the
+    // chrome's Escape handler invokes it, and the sidebar-collapse handler below is
+    // guarded for the same window - so Escape mid-drag cancels the drag and returns
+    // the task to its original position instead of collapsing the nav sidebar.
+    val taskDragControl = remember { org.tasks.compose.tasklist.TaskDragControl() }
+
     // content() holds the whole NavDisplay, and the branches below move it between three call
     // sites. Without movableContentOf, every branch flip - navigating to settings, or dragging a
     // window across the narrow/wide boundary - would dispose and rebuild the navigation subtree,
@@ -2261,11 +2267,18 @@ private fun TaskListChrome(
     // loses to it and pops the back stack instead. That is how back closed the task being edited
     // while the drawer sat fully open on top of it.
     val chromeBackHandlers: @Composable () -> Unit = {
+        // While a manual-sort drag is in flight, Escape cancels it. Registered with
+        // the chrome (after every pane-level handler) so it wins over the search bar
+        // and the editor's own back handlers, which all register underneath.
+        PlatformBackHandler(enabled = taskDragControl.activeDrag) {
+            taskDragControl.cancelDrag()
+        }
         // Only armed where a sidebar is actually on screen to collapse, and never while a task is
         // open: TaskEditScreen keeps its own back handler armed for as long as it is composed, so
         // back/escape closes the editor before it collapses the sidebar.
         PlatformBackHandler(
-            enabled = visible && wideLayout && showSidebar && sidebarExpanded && !hasDetailOpen,
+            enabled = visible && wideLayout && showSidebar && sidebarExpanded && !hasDetailOpen &&
+                !taskDragControl.activeDrag,
         ) {
             onSetSidebarExpanded(false)
         }
@@ -2275,22 +2288,26 @@ private fun TaskListChrome(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        when {
-            !visible -> movableContent()
-            showsModalDrawer -> ModalNavigationDrawer(
-                drawerState = materialDrawerState,
-                drawerContent = modalDrawerSheet,
-                gesturesEnabled = materialDrawerState.isOpen || !singlePaneDetail,
-            ) {
-                // Narrow windows have no permanent sidebar at all; wide ones keep theirs as a rail
-                // beside the drawer.
-                if (wideLayout) movablePanes() else movableContent()
-                chromeBackHandlers()
-            }
-            else -> {
-                movablePanes()
-                chromeBackHandlers()
+    androidx.compose.runtime.CompositionLocalProvider(
+        org.tasks.compose.tasklist.LocalTaskDragControl provides taskDragControl,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
+                !visible -> movableContent()
+                showsModalDrawer -> ModalNavigationDrawer(
+                    drawerState = materialDrawerState,
+                    drawerContent = modalDrawerSheet,
+                    gesturesEnabled = materialDrawerState.isOpen || !singlePaneDetail,
+                ) {
+                    // Narrow windows have no permanent sidebar at all; wide ones keep theirs as a rail
+                    // beside the drawer.
+                    if (wideLayout) movablePanes() else movableContent()
+                    chromeBackHandlers()
+                }
+                else -> {
+                    movablePanes()
+                    chromeBackHandlers()
+                }
             }
         }
     }

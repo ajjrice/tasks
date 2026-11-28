@@ -126,6 +126,20 @@ class SplitDragCoordinator {
         return false
     }
 
+    /**
+     * Abandon the in-flight drag without a drop (Escape-cancel): clears the pending
+     * target and ghost and fires no [PaneHandle.onDropHere]. The source pane's
+     * display-order restore is that pane's own business; this ends the cross-pane
+     * session only.
+     */
+    fun cancelDrag() {
+        dropTarget = null
+        sourcePaneIndex = -1
+        sourceTaskId = 0L
+        dragging = false
+        sourceTaskTitle = ""
+    }
+
     /** Visible for tests: the pane selection loop over the registered handles. */
     internal fun resolveTarget(pointerInWindow: Offset): SplitDropTarget? {
         for ((index, handle) in panes) {

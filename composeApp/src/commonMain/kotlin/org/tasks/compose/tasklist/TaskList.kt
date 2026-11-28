@@ -202,6 +202,31 @@ internal fun TaskList(
     val density = LocalDensity.current
     var dragTask by remember { mutableStateOf<ReparentDrag?>(null) }
 
+    // Escape-cancel (drag cancel request 2026-11-28): while a manual-sort drag is
+    // in flight the chrome's back handler routes Escape through the shared
+    // TaskDragControl into requestDragCancel below. Bumping the token aborts the
+    // custom gesture detector, which fires the library's cancel path (the library
+    // routes end and cancel through the same onDragStopped); the stop handler then
+    // sees dragCancelled and restores the pre-drag display order instead of
+    // committing the drop - the library's stop animation glides the row back into
+    // its original slot.
+    val dragControl = LocalTaskDragControl.current
+    val dragCancelRequests = remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }
+    val dragGestureDetector = remember(dragCancelRequests) {
+        CancellableDragGestureDetector(dragCancelRequests)
+    }
+    var dragCancelled by remember { mutableStateOf(false) }
+    var displayAtDragStart by remember { mutableStateOf(display) }
+    val requestDragCancel = remember(dragCancelRequests) {
+        {
+            dragCancelled = true
+            dragCancelRequests.value += 1
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(requestDragCancel) {
+        onDispose { dragControl?.end(requestDragCancel) }
+    }
+
     // --- Split cross-pane drag wiring (no-ops while splitDragCoordinator == null) ---
     // Layout coordinates of the LazyColumn: the pointer observer's positions live in
     // this node's space, so localToWindow here is the one true conversion to the
@@ -486,12 +511,29 @@ internal fun TaskList(
                     dragStartPointerX = pointerX
                     dragTask = ReparentDrag(task.id, display.indexOf(sectionIndex))
                     lastSplitHit.value = null
+                    // Escape-cancel: snapshot the pre-drag order, arm the cancel
+                    // flag, and claim the chrome's drag channel for this drag.
+                    displayAtDragStart = display
+                    dragCancelled = false
+                    dragControl?.begin(requestDragCancel)
                     coordinator?.beginDrag(splitPaneIndex, task.id, task.title.orEmpty())
                 }
                 dragStoppedRef.value = dragStopped@{
                     dragIndentLevel = 0
                     val drag = dragTask
                     dragTask = null
+                    dragControl?.end(requestDragCancel)
+                    if (dragCancelled) {
+                        // Escape-cancel: no drop, no reparent, no cross-pane move.
+                        // Restore the pre-drag order (the row is animated back into
+                        // its original slot by the library's stop animation), and
+                        // clear the cross-pane ghost plus the pending target.
+                        dragCancelled = false
+                        display = displayAtDragStart
+                        lastSplitHit.value = null
+                        coordinator?.cancelDrag()
+                        return@dragStopped
+                    }
                     // Cross-pane release wins over the intra-list decision: the
                     // coordinator routes the move to the target pane (TaskMover, at the
                     // split scene); the source's visual settle-back happens on the data
@@ -533,6 +575,7 @@ internal fun TaskList(
                 val handle = Modifier.draggableHandle(
                     onDragStarted = { dragStartedRef.value(it) },
                     onDragStopped = { dragStoppedRef.value() },
+                    dragGestureDetector = dragGestureDetector,
                 )
                 // Cross-pane carry (P2.1): once the pointer rests over ANOTHER pane
                 // (dropTarget resolves only for other panes), this row hides entirely —

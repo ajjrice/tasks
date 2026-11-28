@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,6 +76,36 @@ class SplitDragCoordinatorTest {
         c.endDrag()
         assertFalse(c.dragging)
         assertEquals("", c.sourceTaskTitle)
+    }
+
+    @Test
+    fun cancelDragClearsStateWithoutDropping() {
+        val recorder = Recorder()
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, recorder = recorder))
+        c.beginDrag(0, 42L, "Carry me")
+        c.updateDrag(Offset(150f, 50f))
+        assertNotNull(c.dropTarget)
+        c.cancelDrag()
+        assertFalse(c.dragging)
+        assertNull(c.dropTarget)
+        assertEquals("", c.sourceTaskTitle)
+        // The distinguishing contract vs endDrag: a live target must NOT drop.
+        assertEquals(0, recorder.calls)
+    }
+
+    @Test
+    fun cancelDragLeavesTheCoordinatorReusable() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight))
+        c.beginDrag(0, 42L)
+        c.cancelDrag()
+        c.beginDrag(0, 43L, "again")
+        c.updateDrag(Offset(150f, 50f))
+        assertEquals(1, c.dropTarget?.paneIndex)
+        assertTrue(c.dragging)
     }
 
     @Test
