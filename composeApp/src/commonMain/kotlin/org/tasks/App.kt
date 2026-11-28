@@ -195,6 +195,7 @@ import org.tasks.compose.accounts.Platform
 import org.tasks.compose.accounts.requiresPro
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.tasklist.CaldavTaskReorderer
+import org.tasks.compose.split.SplitDragCoordinator
 import org.tasks.compose.split.SplitPaneEditor
 import org.tasks.compose.split.SplitTransitions
 import org.tasks.compose.split.TaskPaneRole
@@ -1030,6 +1031,31 @@ fun App(
                 splitEditorFocusB = true
             }
 
+            // ===== Split cross-pane drag (SPEC-split-screen-lists.md P2) =====
+            // One coordinator above both panes: the source pane feeds it the pointer,
+            // the target pane hit-tests it, and a cross release lands here as the same
+            // TaskMover.move the move-into panel uses (list change, CalDAV remote
+            // parent, dirty marking, refresh broadcast — zero new data-layer code).
+            val splitDragCoordinator = remember { SplitDragCoordinator() }
+            val splitTaskMover = koinInject<org.tasks.data.TaskMover>()
+            val splitDragScope = rememberCoroutineScope()
+            fun splitMoveInto(targetFilter: Filter?, taskId: Long, parentTaskId: Long) {
+                val uuid = (targetFilter as? CaldavFilter)?.uuid ?: return
+                splitDragScope.launch {
+                    try {
+                        splitTaskMover.move(taskId, uuid, parentTaskId)
+                    } catch (e: Exception) {
+                        // A failed move settles back: the lists simply reload, exactly
+                        // like a planner-rejected intra-pane drop.
+                        Logger.withTag("App").e(e) { "Split cross-pane move failed" }
+                    }
+                    // Always reload both panes: a committed move shows the task in its
+                    // new home, a rejected one undoes the drag's visual reorder.
+                    taskListViewModel?.invalidate()
+                    splitSecondaryViewModel?.invalidate()
+                }
+            }
+
             val onDrawerItemClick: (DrawerItem) -> Unit = { item ->
                 when (item) {
                     is DrawerItem.Filter -> {
@@ -1338,6 +1364,12 @@ fun App(
                                                 onMenuClick = onMenuClick,
                                                 searchActive = searchActive,
                                                 onSearchActiveChange = { searchActive = it },
+                                                splitDragCoordinator = splitDragCoordinator,
+                                                splitPaneIndex = 0,
+                                                splitAcceptsDrops = taskListState?.filter is CaldavFilter,
+                                                onSplitDropHere = { taskId, parentTaskId ->
+                                                    splitMoveInto(taskListState?.filter, taskId, parentTaskId)
+                                                },
                                             )
                                         }
                                     }
@@ -1382,6 +1414,12 @@ fun App(
                                                 searchActive = false,
                                                 onSearchActiveChange = {},
                                                 paneRole = TaskPaneRole.Secondary(onRemove = exitSplit),
+                                                splitDragCoordinator = splitDragCoordinator,
+                                                splitPaneIndex = 1,
+                                                splitAcceptsDrops = secondary is CaldavFilter,
+                                                onSplitDropHere = { taskId, parentTaskId ->
+                                                    splitMoveInto(secondary, taskId, parentTaskId)
+                                                },
                                             )
                                         }
                                     }
@@ -2370,6 +2408,12 @@ private fun TaskListScreen(
     onPickTask: (TaskContainer) -> Unit = {},
     pickQuery: String = "",
     onPickModeBack: () -> Unit = {},
+    // Split cross-pane drag (SPEC-split-screen-lists.md P2): passed straight to TaskList.
+    // Null coordinator = today's behavior verbatim.
+    splitDragCoordinator: org.tasks.compose.split.SplitDragCoordinator? = null,
+    splitPaneIndex: Int = 0,
+    splitAcceptsDrops: Boolean = false,
+    onSplitDropHere: (taskId: Long, parentTaskId: Long) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.state.collectAsState()
     val chipDataProvider = koinInject<ChipDataProvider>()
@@ -2429,6 +2473,10 @@ private fun TaskListScreen(
         onPickTask = onPickTask,
         pickQuery = pickQuery,
         onPickModeBack = onPickModeBack,
+        splitDragCoordinator = splitDragCoordinator,
+        splitPaneIndex = splitPaneIndex,
+        splitAcceptsDrops = splitAcceptsDrops,
+        onSplitDropHere = onSplitDropHere,
         modifier = Modifier.fillMaxSize(),
     )
 
@@ -2830,6 +2878,11 @@ private fun TaskListPane(
     onPickTask: (TaskContainer) -> Unit = {},
     pickQuery: String = "",
     onPickModeBack: () -> Unit = {},
+    // Split cross-pane drag (SPEC-split-screen-lists.md P2): forwarded to TaskList.
+    splitDragCoordinator: org.tasks.compose.split.SplitDragCoordinator? = null,
+    splitPaneIndex: Int = 0,
+    splitAcceptsDrops: Boolean = false,
+    onSplitDropHere: (taskId: Long, parentTaskId: Long) -> Unit = { _, _ -> },
 ) {
     val refreshState = rememberPullToRefreshState()
     val backgroundWork = koinInject<BackgroundWork>()
@@ -3092,6 +3145,10 @@ private fun TaskListPane(
                         onTaskDrop = { taskId, dropIndex -> dropTask(taskId, dropIndex) },
                         onTaskReparent = { taskId, targetTaskId -> reparentTask(taskId, targetTaskId) },
                         onTaskOutdent = { taskId, dropIndex -> outdentTask(taskId, dropIndex) },
+                        splitDragCoordinator = splitDragCoordinator,
+                        splitPaneIndex = splitPaneIndex,
+                        splitAcceptsDrops = splitAcceptsDrops,
+                        onSplitDropHere = onSplitDropHere,
                         onTaskClick = { task ->
                             if (pickMode) {
                                 // Pick instead of open: the tap lands the destination in

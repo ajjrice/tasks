@@ -1,0 +1,135 @@
+package org.tasks.compose.split
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure logic for cross-pane drop routing (SPEC-split-screen-lists.md P2): the pane
+ * selection loop, source suppression, accept gating, and the release contract. The
+ * geometry (window hit tests) is faked here with fixed bounds; the real coordinate
+ * plumbing is exercised by SplitCrossPaneDragTest.
+ */
+class SplitDragCoordinatorTest {
+
+    private class Recorder {
+        var calls = 0
+        var taskId: Long? = null
+        var parentTaskId: Long? = null
+    }
+
+    private fun pane(
+        bounds: Rect,
+        accepts: Boolean = true,
+        recorder: Recorder? = null,
+        rowAt: ((Float) -> Long?)? = null,
+    ) = SplitDragCoordinator.PaneHandle(
+        acceptsDrops = { accepts },
+        onDropHere = { id, parent ->
+            recorder?.let {
+                it.calls++
+                it.taskId = id
+                it.parentTaskId = parent
+            }
+        },
+        hitTest = { window ->
+            if (bounds.contains(window)) {
+                val parent = rowAt?.invoke(window.y) ?: 0L
+                SplitDragCoordinator.PaneDropHit(parent, Rect(0f, window.y, 100f, window.y + 10f))
+            } else {
+                null
+            }
+        },
+    )
+
+    private val inLeft = Rect(0f, 0f, 100f, 200f)
+    private val inRight = Rect(100f, 0f, 200f, 200f)
+
+    @Test
+    fun dragOverOtherPaneResolvesItAsTarget() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        val target = c.dropTarget
+        assertEquals(1, target?.paneIndex)
+        assertEquals(0L, target?.parentTaskId)
+    }
+
+    @Test
+    fun sourcePaneIsNeverTheCrossTarget() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(50f, 50f))
+        assertNull(c.dropTarget)
+    }
+
+    @Test
+    fun rowHitCarriesTheRowTaskAsProspectiveParent() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, rowAt = { y -> if (y < 100f) 77L else null }))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        assertEquals(77L, c.dropTarget?.parentTaskId)
+        c.updateDrag(Offset(150f, 150f))
+        assertEquals(0L, c.dropTarget?.parentTaskId)
+    }
+
+    @Test
+    fun refusingPaneIsSkipped() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, accepts = false))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        assertNull(c.dropTarget)
+    }
+
+    @Test
+    fun releaseOverTargetFiresDropOnceAndClears() {
+        val c = SplitDragCoordinator()
+        val dropped = Recorder()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, recorder = dropped))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        assertTrue(c.endDrag())
+        assertEquals(1, dropped.calls)
+        assertEquals(42L, dropped.taskId)
+        assertEquals(0L, dropped.parentTaskId)
+        assertNull(c.dropTarget)
+    }
+
+    @Test
+    fun releaseWithoutTargetFallsThrough() {
+        val c = SplitDragCoordinator()
+        val dropped = Recorder()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, recorder = dropped))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(50f, 50f)) // over the source pane
+        assertFalse(c.endDrag())
+        assertEquals(0, dropped.calls)
+    }
+
+    @Test
+    fun removingTheTargetPaneCancelsThePendingDrop() {
+        val c = SplitDragCoordinator()
+        val dropped = Recorder()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, recorder = dropped))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        c.unregisterPane(1)
+        assertNull(c.dropTarget)
+        assertFalse(c.endDrag())
+        assertEquals(0, dropped.calls)
+    }
+}
