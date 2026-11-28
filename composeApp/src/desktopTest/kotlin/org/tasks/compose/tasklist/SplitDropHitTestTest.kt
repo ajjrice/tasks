@@ -34,7 +34,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 
 /**
- * The target-side hit test (row bounds, list-root band, outside-the-viewport nulls)
+ * The target-side hit test (row bounds, list-root insertion, outside-the-viewport nulls)
  * exercised against a REAL laid-out lazy list: row positions come from the semantics
  * tree of the same tree the list renders, so the layoutInfo coordinate contract
  * (item keys, offsets, viewport) is what actually runs.
@@ -52,10 +52,10 @@ class SplitDropHitTestTest {
         refreshBroadcaster = mock(),
     )
 
-    private fun task(id: Long, title: String, order: Long) = TaskContainer(
+    private fun task(id: Long, title: String, order: Long, indent: Int = 0) = TaskContainer(
         task = Task(id = id, title = title, remoteId = "uuid-$id", parent = 0),
         primarySort = order,
-        indent = 0,
+        indent = indent,
     )
 
     private class Holder {
@@ -63,14 +63,14 @@ class SplitDropHitTestTest {
     }
 
     @Composable
-    private fun ListWithState(holder: Holder) {
+    private fun ListWithState(holder: Holder, tasks: List<TaskContainer> = listOf(task(5, "One", 1), task(6, "Two", 2))) {
         MaterialTheme {
             Box(modifier = Modifier.fillMaxSize().testTag("list")) {
                 val state = rememberLazyListState()
                 holder.state = state
                 TaskList(
                     tasks = SectionedDataSource(
-                        tasks = listOf(task(5, "One", 1), task(6, "Two", 2)),
+                        tasks = tasks,
                         disableHeaders = true,
                     ),
                     filter = EmptyFilter(),
@@ -109,11 +109,43 @@ class SplitDropHitTestTest {
             // windowToLocal. Both come from the same root, so root bounds subtract.
             val row = onNodeWithText("Two").fetchSemanticsNode().boundsInRoot
             val local = Offset(row.center.x, row.center.y)
-            val hit = hitTestSplitDrop(holder.state, local)
+            val hit = hitTestSplitDrop(
+                holder.state,
+                local,
+                displayKeys = listOf(5L, 6L),
+                indentOf = { 0 },
+            )
             assertNotNull(hit)
             assertEquals(6L, hit?.parentTaskId)
-            assert((hit!!.bandLocal.top..hit.bandLocal.bottom).contains(local.y))
-            assertEquals(0f, hit.bandLocal.left, 0.5f)
+            // "Two" is the last display row: the ghost joins after it, indented one step.
+            assertEquals(2, hit?.insertIndex)
+            assertEquals(1, hit?.ghostIndent)
+        }
+    }
+
+    @Test
+    fun rowHitInsertsAfterTheWholeSubtree() = runComposeUiTest {
+        runWithKoin {
+            val holder = Holder()
+            setContent {
+                ListWithState(
+                    holder,
+                    listOf(task(5, "One", 1), task(6, "Kid", 2, indent = 1), task(7, "Three", 3)),
+                )
+            }
+            val row = onNodeWithText("One").fetchSemanticsNode().boundsInRoot
+            val local = Offset(row.center.x, row.center.y)
+            val hit = hitTestSplitDrop(
+                holder.state,
+                local,
+                displayKeys = listOf(5L, 6L, 7L),
+                indentOf = { id -> if (id == 6L) 1 else 0 },
+            )
+            // Drop "into One" lands AFTER its child (append as last child): index 2,
+            // before "Three", at one deeper indent.
+            assertEquals(5L, hit?.parentTaskId)
+            assertEquals(2, hit?.insertIndex)
+            assertEquals(1, hit?.ghostIndent)
         }
     }
 
@@ -130,7 +162,7 @@ class SplitDropHitTestTest {
     }
 
     @Test
-    fun emptySpaceBelowRowsHitsTheListRootWithBottomBand() = runComposeUiTest {
+    fun emptySpaceBelowRowsHitsTheListRootAtListEnd() = runComposeUiTest {
         runWithKoin {
             val holder = Holder()
             setContent { ListWithState(holder) }
@@ -138,10 +170,14 @@ class SplitDropHitTestTest {
             val hit = hitTestSplitDrop(
                 holder.state,
                 Offset(info.viewportSize.width / 2f, info.viewportSize.height - 60f),
+                displayKeys = listOf(5L, 6L),
+                indentOf = { 0 },
             )
             assertNotNull(hit)
             assertEquals(0L, hit?.parentTaskId)
-            assertEquals(info.viewportSize.height.toFloat(), hit!!.bandLocal.bottom, 0.5f)
+            // Root drops append at the very end of the list, unindented.
+            assertEquals(2, hit?.insertIndex)
+            assertEquals(0, hit?.ghostIndent)
         }
     }
 }

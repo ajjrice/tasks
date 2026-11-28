@@ -4,10 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 
 /**
- * Cross-pane drag coordination for split-screen lists (SPEC-split-screen-lists.md P2).
+ * Cross-pane drag coordination for split-screen lists (SPEC-split-screen-lists.md P2/P2.1).
  *
  * The reorderable library owns the drag gesture *inside the source pane* and reports no
  * pointer on release, so the coordinator is fed from the source list's non-consuming
@@ -17,8 +16,14 @@ import androidx.compose.ui.geometry.Rect
  * [PaneHandle.onDropHere] instead; a release back over the source pane falls through to
  * the unchanged intra-list reorder/reparent path.
  *
- * All drop *decisions* (which pane, which row, band geometry) resolve here, in window
+ * All drop *decisions* (which pane, which row, insertion index) resolve here, in window
  * space, so the N×N target selection is one loop and unit-testable without Compose.
+ *
+ * P2.1 live preview: while a cross target is live, the TARGET pane renders a ghost row
+ * inserted at [SplitDropTarget.insertIndex] (pushing rows below it down), and the SOURCE
+ * pane hides the dragged row while [dropTarget] is non-null (pointer over another pane).
+ * The ghost title/height stand in for the task; on release the real move commits and the
+ * data reload replaces the ghost with the row.
  */
 class SplitDragCoordinator {
 
@@ -36,17 +41,35 @@ class SplitDragCoordinator {
 
     /**
      * A cross-pane drop hit. [parentTaskId] is the row the pointer is over (0L for the
-     * list root); [bandLocal] is the highlight band in the TARGET pane's own list
-     * coordinates, so the target renders it without further conversion.
+     * list root); [insertIndex] is where the ghost row joins this pane's display list
+     * (-1 when the pane gave no insertion geometry), [ghostIndent] the indent level the
+     * ghost renders at.
      */
-    data class PaneDropHit(val parentTaskId: Long, val bandLocal: Rect)
+    data class PaneDropHit(
+        val parentTaskId: Long,
+        val insertIndex: Int = -1,
+        val ghostIndent: Int = 0,
+    )
 
-    /** The live cross-pane target, observed by the target pane's band overlay. */
-    data class SplitDropTarget(val paneIndex: Int, val parentTaskId: Long, val bandLocal: Rect)
+    /** The live cross-pane target, observed by the target pane's ghost insertion. */
+    data class SplitDropTarget(
+        val paneIndex: Int,
+        val parentTaskId: Long,
+        val insertIndex: Int = -1,
+        val ghostIndent: Int = 0,
+    )
 
     private val panes = mutableMapOf<Int, PaneHandle>()
 
     var dropTarget by mutableStateOf<SplitDropTarget?>(null)
+        private set
+
+    /** Title of the task being dragged; the target pane's ghost row shows it. */
+    var sourceTaskTitle by mutableStateOf("")
+        private set
+
+    /** Whether a cross-pane drag is in flight at all (any pane). */
+    var dragging by mutableStateOf(false)
         private set
 
     private var sourcePaneIndex = -1
@@ -66,12 +89,16 @@ class SplitDragCoordinator {
             dropTarget = null
             sourcePaneIndex = -1
             sourceTaskId = 0L
+            dragging = false
+            sourceTaskTitle = ""
         }
     }
 
-    fun beginDrag(paneIndex: Int, taskId: Long) {
+    fun beginDrag(paneIndex: Int, taskId: Long, taskTitle: String = "") {
         sourcePaneIndex = paneIndex
         sourceTaskId = taskId
+        sourceTaskTitle = taskTitle
+        dragging = true
         dropTarget = null
     }
 
@@ -88,6 +115,8 @@ class SplitDragCoordinator {
         val target = dropTarget
         dropTarget = null
         sourcePaneIndex = -1
+        dragging = false
+        sourceTaskTitle = ""
         val taskId = sourceTaskId
         sourceTaskId = 0L
         if (target != null && taskId != 0L) {
@@ -103,7 +132,7 @@ class SplitDragCoordinator {
             if (index == sourcePaneIndex) continue
             if (!handle.acceptsDrops()) continue
             val hit = handle.hitTest(pointerInWindow) ?: continue
-            return SplitDropTarget(index, hit.parentTaskId, hit.bandLocal)
+            return SplitDropTarget(index, hit.parentTaskId, hit.insertIndex, hit.ghostIndent)
         }
         return null
     }

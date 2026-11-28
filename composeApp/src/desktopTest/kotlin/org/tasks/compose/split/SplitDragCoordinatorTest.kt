@@ -39,7 +39,7 @@ class SplitDragCoordinatorTest {
         hitTest = { window ->
             if (bounds.contains(window)) {
                 val parent = rowAt?.invoke(window.y) ?: 0L
-                SplitDragCoordinator.PaneDropHit(parent, Rect(0f, window.y, 100f, window.y + 10f))
+                SplitDragCoordinator.PaneDropHit(parent, insertIndex = 1, ghostIndent = 1)
             } else {
                 null
             }
@@ -54,11 +54,27 @@ class SplitDragCoordinatorTest {
         val c = SplitDragCoordinator()
         c.updatePane(0, pane(inLeft))
         c.updatePane(1, pane(inRight))
-        c.beginDrag(0, 42L)
+        c.beginDrag(0, 42L, "Carry me")
         c.updateDrag(Offset(150f, 50f))
         val target = c.dropTarget
         assertEquals(1, target?.paneIndex)
         assertEquals(0L, target?.parentTaskId)
+        assertEquals(1, target?.insertIndex)
+        assertEquals(1, target?.ghostIndent)
+        assertEquals("Carry me", c.sourceTaskTitle)
+        assertTrue(c.dragging)
+    }
+
+    @Test
+    fun endDragClearsTheLiveDragState() {
+        val c = SplitDragCoordinator()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight))
+        c.beginDrag(0, 42L, "Carry me")
+        c.updateDrag(Offset(150f, 50f))
+        c.endDrag()
+        assertFalse(c.dragging)
+        assertEquals("", c.sourceTaskTitle)
     }
 
     @Test

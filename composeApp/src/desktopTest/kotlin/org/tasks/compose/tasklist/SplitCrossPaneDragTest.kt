@@ -186,6 +186,35 @@ class SplitCrossPaneDragTest {
             assertEquals(0, captured.intraDropIndex)
         }
     }
+
+    @Test
+    fun draggingOverTheOtherPaneInsertsAGhostRowBeforeRelease() = runComposeUiTest {
+        runWithKoin {
+            val captured = Captured()
+            val coordinator = SplitDragCoordinator()
+            setContent { TwoPanes(captured, coordinator) }
+            onNodeWithTag(SPLIT_GHOST_TAG).assertDoesNotExist()
+
+            // Drive the coordinator exactly the way the source pane's pointer observer
+            // does mid-drag (a gesture-scope cannot be observed mid-move in tests).
+            val overY = onNodeWithText("Y").fetchSemanticsNode().boundsInRoot.center
+            coordinator.beginDrag(0, 1L, "Carry me")
+            coordinator.updateDrag(overY)
+            waitForIdle()
+
+            // The ghost occupies the target list, carrying the dragged task's title,
+            // and the routed parent is the hovered row.
+            onNodeWithTag(SPLIT_GHOST_TAG).assertExists()
+            onNodeWithText("Carry me").assertExists()
+            assertEquals(12L, coordinator.dropTarget?.parentTaskId)
+
+            coordinator.endDrag()
+            waitForIdle()
+            assertEquals(1, captured.crossCalls)
+            assertEquals(12L, captured.crossParentId)
+            onNodeWithTag(SPLIT_GHOST_TAG).assertDoesNotExist()
+        }
+    }
 }
 
 // Same down → single big move → up choreography as DragReorderUiTest's private helper

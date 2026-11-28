@@ -12,16 +12,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,11 +40,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -208,6 +211,13 @@ internal fun TaskList(
     }
     val splitAccepts by rememberUpdatedState(splitAcceptsDrops)
     val splitDropHere by rememberUpdatedState(onSplitDropHere)
+    // Oscillation guard for the live ghost: once the ghost is inserted it occupies the
+    // pointer position (rows below it shifted down under the cursor), so a naive
+    // re-hit-test would flip targets every frame. While the pointer rests ON the ghost
+    // we hold the last hit instead of recomputing.
+    val lastSplitHit = remember {
+        mutableStateOf<org.tasks.compose.split.SplitDragCoordinator.PaneDropHit?>(null)
+    }
     val coordinator = splitDragCoordinator
     if (coordinator != null) {
         // Holder pattern (same reasoning as dragStartedRef below): the coordinator may
@@ -224,7 +234,23 @@ internal fun TaskList(
                         null
                     } else {
                         val local = coords.windowToLocal(window)
-                        hitTestSplitDrop(listState, local)
+                        val overGhost = listState.layoutInfo.visibleItemsInfo.any {
+                            it.key == SPLIT_GHOST_KEY &&
+                                local.y >= it.offset && local.y < it.offset + it.size
+                        }
+                        if (overGhost) {
+                            lastSplitHit.value
+                        } else {
+                            hitTestSplitDrop(
+                                listState,
+                                local,
+                                displayKeys = display.map { keyOf(it) as Long },
+                                indentOf = { id ->
+                                    val si = display.firstOrNull { keyOf(it) == id }
+                                    if (si != null) tasks.getItem(si).indent else 0
+                                },
+                            )?.also { lastSplitHit.value = it }
+                        }
                     }
                 },
             ),
@@ -357,11 +383,31 @@ internal fun TaskList(
             bottom = bottomPadding,
         ),
     ) {
+        // Live cross-pane insertion preview: while a drag from ANOTHER pane points
+        // here, a ghost row occupies the prospective slot in THIS list (real rows
+        // below it shift down — the drop lands where the ghost sits, before release).
+        val ghostHere = splitDropTarget
+        val ghostIdx = if (ghostHere != null && ghostHere.insertIndex >= 0) {
+            ghostHere.insertIndex.coerceIn(0, display.size)
+        } else {
+            -1
+        }
+        fun renderSection(i: Int): Int =
+            if (ghostIdx in 0..<i) display[i - 1] else display[i]
         items(
-            count = display.size,
-            key = { i -> keyOf(display[i]) },
+            count = display.size + if (ghostIdx >= 0) 1 else 0,
+            key = { i ->
+                if (i == ghostIdx) SPLIT_GHOST_KEY else keyOf(renderSection(i))
+            },
         ) { index ->
-            val sectionIndex = display[index]
+            if (index == ghostIdx && ghostHere != null) {
+                SplitGhostRow(
+                    title = coordinator?.sourceTaskTitle.orEmpty(),
+                    indent = ghostHere.ghostIndent,
+                )
+                return@items
+            }
+            val sectionIndex = renderSection(index)
             if (tasks.isHeader(sectionIndex)) {
                 val section = tasks.getSection(sectionIndex)
                 SectionHeader(
@@ -439,7 +485,8 @@ internal fun TaskList(
                     // delta is measured from.
                     dragStartPointerX = pointerX
                     dragTask = ReparentDrag(task.id, display.indexOf(sectionIndex))
-                    coordinator?.beginDrag(splitPaneIndex, task.id)
+                    lastSplitHit.value = null
+                    coordinator?.beginDrag(splitPaneIndex, task.id, task.title.orEmpty())
                 }
                 dragStoppedRef.value = dragStopped@{
                     dragIndentLevel = 0
@@ -487,7 +534,16 @@ internal fun TaskList(
                     onDragStarted = { dragStartedRef.value(it) },
                     onDragStopped = { dragStoppedRef.value() },
                 )
+                // Cross-pane carry (P2.1): once the pointer rests over ANOTHER pane
+                // (dropTarget resolves only for other panes), this row hides entirely —
+                // the task "leaves" its home list and lives as the target pane's ghost
+                // row. Space is held (alpha, not visibility) so nothing below jumps, and
+                // dragging back over this pane brings the row straight back.
+                val draggedAway = isDragging && coordinator?.dropTarget != null
                 Surface(
+                    modifier = Modifier
+                        .graphicsLayer { alpha = if (draggedAway) 0f else 1f }
+                        .then(if (draggedAway) Modifier.testTag(SPLIT_ROW_AWAY_TAG) else Modifier),
                     shadowElevation = elevation,
                     color = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceContainerHighest
@@ -528,21 +584,50 @@ internal fun TaskList(
             }
         }
         }
-        // Cross-pane drop highlight band (P2): drawn only while a drag from ANOTHER
-        // pane points here. Row hits band the hovered row; background hits band the
-        // bottom edge ("joins this list's root"). Deliberately un-animated besides a
-        // short fade — the band must stay visible under reduceAnimations fast mode.
-        if (splitDropTarget != null) {
-            val band = splitDropTarget.bandLocal
-            val bandHeight = with(density) { band.height.toDp() }
-            Box(
-                Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(0, band.top.toInt()) }
-                    .fillMaxWidth()
-                    .height(bandHeight)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
-            )
-        }
+    }
+}
+
+/** LazyColumn key of the cross-pane ghost row (no task id can collide with it). */
+internal const val SPLIT_GHOST_KEY = Long.MIN_VALUE
+
+/** Test tag on the ghost row rendered in the target pane. */
+internal const val SPLIT_GHOST_TAG = "split-ghost-row"
+
+/** Test tag on a source row hidden while the pointer is over another pane. */
+internal const val SPLIT_ROW_AWAY_TAG = "split-row-away"
+
+/**
+ * The live insertion preview in the target pane (P2.1): a row-height placeholder at the
+ * prospective drop slot, carrying the dragged task's title, so the future position is
+ * unambiguous BEFORE release. Row-height and real-list geometry (indent, handle/checkbox
+ * slots) so rows below genuinely make room; released drops replace it with the real row.
+ */
+@Composable
+private fun SplitGhostRow(title: String, indent: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(SPLIT_GHOST_TAG)
+            .padding(start = (INDENT_STEP_DP * indent).dp)
+            .defaultMinSize(minHeight = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // handle + checkbox slots, matching TaskRow's leading metrics
+        Spacer(Modifier.width(96.dp))
+        Text(
+            text = title,
+            maxLines = 1,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 16.dp)
+                .background(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -550,14 +635,18 @@ internal fun TaskList(
  * Split cross-pane hit test in one pane's list space: window→local conversion happens
  * at the caller (pane layout coordinates); here the pointer position maps through the
  * lazy list's viewport. A row hit returns that row's task as the prospective parent
- * (item keys are task ids; header keys are non-positive and count as background);
- * empty area inside the content region is a list-root drop (parent 0L) banded at the
- * bottom edge. Null = outside this pane (or above the content start, i.e. the top bar
- * region, which must not read as a drop target).
+ * (item keys are task ids; header keys are non-positive and count as background) plus
+ * the ghost insertion geometry: the slot AFTER the parent's whole subtree (matching
+ * TaskMover's append-as-last-child), at parent indent + 1. Empty area inside the
+ * content region is a list-root drop (parent 0L) appending at the end, indent 0.
+ * Null = outside this pane (or above the content start, i.e. the top bar region, which
+ * must not read as a drop target).
  */
 internal fun hitTestSplitDrop(
     listState: LazyListState,
     local: Offset,
+    displayKeys: List<Long> = emptyList(),
+    indentOf: (Long) -> Int = { 0 },
 ): org.tasks.compose.split.SplitDragCoordinator.PaneDropHit? {
     val info = listState.layoutInfo
     val viewport = info.viewportSize
@@ -568,35 +657,40 @@ internal fun hitTestSplitDrop(
     if (item != null) {
         val key = item.key as? Long
         if (key != null && key > 0L) {
+            val parentIndex = displayKeys.indexOf(key)
+            var insertIndex = -1
+            var ghostIndent = 0
+            if (parentIndex >= 0) {
+                val parentIndent = indentOf(key)
+                var j = parentIndex + 1
+                while (j < displayKeys.size &&
+                    displayKeys[j] > 0L &&
+                    indentOf(displayKeys[j]) > parentIndent
+                ) {
+                    j++
+                }
+                insertIndex = j
+                ghostIndent = parentIndent + 1
+            }
             return org.tasks.compose.split.SplitDragCoordinator.PaneDropHit(
                 parentTaskId = key,
-                bandLocal = Rect(
-                    0f,
-                    item.offset.toFloat(),
-                    viewport.width.toFloat(),
-                    (item.offset + item.size).toFloat(),
-                ),
+                insertIndex = insertIndex,
+                ghostIndent = ghostIndent,
             )
         }
     }
     // Background zone: below the first content row (so the top-bar band is inert) —
-    // a root drop, indicated by a band at the viewport bottom.
+    // a root drop, ghosted at the very end of the list.
     val contentStart = info.visibleItemsInfo.firstOrNull()?.offset ?: 0
     if (local.y < contentStart) {
         return null
     }
     return org.tasks.compose.split.SplitDragCoordinator.PaneDropHit(
         parentTaskId = 0L,
-        bandLocal = Rect(
-            0f,
-            (viewport.height - SPLIT_DROP_BAND_PX).toFloat().coerceAtLeast(0f),
-            viewport.width.toFloat(),
-            viewport.height.toFloat(),
-        ),
+        insertIndex = displayKeys.size,
+        ghostIndent = 0,
     )
 }
-
-private const val SPLIT_DROP_BAND_PX = 48
 
 /** The task being dragged and the display position it left from. */
 private data class ReparentDrag(val taskId: Long, val startPos: Int)
