@@ -230,6 +230,18 @@ internal fun TaskRow(
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
+                // Subtask count chip joins the title line, right-justified, matching
+                // the edit pane's placement (was: first chip of the below-title ChipGroup).
+                if (task.hasChildren() && style.subtaskChips) {
+                    Row(modifier = Modifier.padding(start = 8.dp)) {
+                        SubtaskChip(
+                            collapsed = task.isCollapsed,
+                            children = task.chipCount,
+                            onClick = onToggleSubtasks,
+                            enabled = !doomed,
+                        )
+                    }
+                }
             }
             if (!task.notes.isNullOrBlank() && style.showDescription) {
                 val content = task.notes!!.trim()
@@ -291,21 +303,12 @@ internal fun TaskRow(
                 ?.mapNotNull { chipDataProvider.getTag(it) }
                 ?.sortedBy { it.title }
                 ?: emptyList()
-            val hasChips = (task.hasChildren() && style.subtaskChips)
-                    || (showStartDate && style.startDateChips)
+            val hasChips = (showStartDate && style.startDateChips)
                     || (showPlace && style.placeChips)
                     || (showList && style.listChips)
                     || (tags.isNotEmpty() && style.tagChips)
             if (hasChips) {
                 ChipGroup(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                    if (task.hasChildren() && style.subtaskChips) {
-                        SubtaskChip(
-                            collapsed = task.isCollapsed,
-                            children = task.chipCount,
-                            onClick = onToggleSubtasks,
-                            enabled = !doomed,
-                        )
-                    }
                     if (showStartDate && style.startDateChips) {
                         StartDateChip(
                             sortGroup = task.sortGroup,
