@@ -104,6 +104,7 @@ import org.tasks.preferences.toAlarmJson
 import org.tasks.preferences.toAlarms
 import org.tasks.reminders.Random
 import org.tasks.reminders.ReminderControlSetViewModel
+import org.tasks.repeats.CustomRecurrenceViewModel
 import org.tasks.repeats.RepeatRuleToString
 import org.tasks.service.TaskCompleter
 import org.tasks.service.TaskDeleter

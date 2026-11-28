@@ -1317,7 +1317,7 @@ fun App(
                                                 filterTint = taskListState?.filter?.tint ?: 0,
                                                 backHandlerEnabled = !splitEditorFocusB,
                                                 onAddAccount = { backStack.push(AddAccountDestination) },
-                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onSubscribe = { source -> backStack.push(PricingDestination(source = source)) },
                                                 onListsChanged = { drawerViewModel.updateFilters() },
                                                 onDismiss = { splitEditA = null },
                                             )
@@ -1327,7 +1327,7 @@ fun App(
                                                 drawerViewModel = drawerViewModel,
                                                 listState = taskListListState,
                                                 onSettingsClick = { backStack.push(SettingsDestination) },
-                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onSubscribe = { source -> backStack.push(PricingDestination(source = source)) },
                                                 onAddAccount = { backStack.push(AddAccountDestination) },
                                                 onTaskClick = { destination ->
                                                     splitEditA = destination
@@ -1357,7 +1357,7 @@ fun App(
                                                 filterTint = secondary.tint,
                                                 backHandlerEnabled = splitEditorFocusB,
                                                 onAddAccount = { backStack.push(AddAccountDestination) },
-                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onSubscribe = { source -> backStack.push(PricingDestination(source = source)) },
                                                 onListsChanged = { drawerViewModel.updateFilters() },
                                                 onDismiss = { splitEditB = null },
                                             )
@@ -1367,7 +1367,7 @@ fun App(
                                                 drawerViewModel = drawerViewModel,
                                                 listState = splitSecondaryListState,
                                                 onSettingsClick = { backStack.push(SettingsDestination) },
-                                                onSubscribe = { backStack.push(PricingDestination()) },
+                                                onSubscribe = { source -> backStack.push(PricingDestination(source = source)) },
                                                 onAddAccount = { backStack.push(AddAccountDestination) },
                                                 onTaskClick = { destination ->
                                                     splitEditB = destination
@@ -1392,7 +1392,7 @@ fun App(
                                     drawerViewModel = drawerViewModel,
                                     listState = taskListListState,
                                     onSettingsClick = { backStack.push(SettingsDestination) },
-                                    onSubscribe = { backStack.push(PricingDestination()) },
+                                    onSubscribe = { source -> backStack.push(PricingDestination(source = source)) },
                                     onAddAccount = { backStack.push(AddAccountDestination) },
                                     onTaskClick = { destination -> openTaskFromList(destination) },
                                     pickMode = pickTargetTaskId != null,
@@ -1982,10 +1982,10 @@ fun App(
                                 filterEditorTemplate = null
                                 filterEditorKey = null
                             },
-                            onSubscribe = {
+                            onSubscribe = { source ->
                                 filterEditorTemplate = null
                                 filterEditorKey = null
-                                backStack.push(PricingDestination())
+                                backStack.push(PricingDestination(source = source))
                             },
                         )
                     }
@@ -3561,7 +3561,7 @@ private fun FilterSettingsDialog(
     onDismiss: () -> Unit,
     onSaved: (org.tasks.data.entity.Filter) -> Unit,
     onDeleted: () -> Unit,
-    onSubscribe: () -> Unit,
+    onSubscribe: (String) -> Unit,
 ) {
     val viewModel = koinViewModel<FilterSettingsViewModel>(
         key = "filter_settings_${filter.id}",
@@ -3576,7 +3576,7 @@ private fun FilterSettingsDialog(
             onSave = onSaved,
             onDelete = { onDeleted() },
             onNavigateBack = onDismiss,
-            onSubscribe = { onSubscribe() },
+            onSubscribe = onSubscribe,
         )
     }
 }

@@ -73,7 +73,7 @@ fun SplitPaneEditor(
     filterTint: Int,
     backHandlerEnabled: Boolean,
     onAddAccount: () -> Unit,
-    onSubscribe: () -> Unit,
+    onSubscribe: (String) -> Unit,
     onListsChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {

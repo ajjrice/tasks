@@ -14,6 +14,7 @@ import org.tasks.InMemoryDataStore
 import org.tasks.billing.SubscriptionProvider
 import org.tasks.data.dao.CaldavDao
 import org.tasks.preferences.TasksPreferences
+import org.tasks.service.UpgradeState
 import org.tasks.sync.SyncRunner.SyncPass
 
 private val fakeSubscriptionProvider =
@@ -31,6 +32,7 @@ class SyncRunnerSyncSourceTest {
     ): SyncRunner = SyncRunner(
         scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         caldavDao = caldavDao,
+        upgradeState = UpgradeState().apply { ready() },
         subscriptionProvider = { fakeSubscriptionProvider },
         tasksPreferences = tasksPreferences,
         pass = pass,
