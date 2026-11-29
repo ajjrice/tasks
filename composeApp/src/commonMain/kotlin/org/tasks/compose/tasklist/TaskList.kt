@@ -218,13 +218,14 @@ internal fun TaskList(
     // Touch screens arm a drag with a hold (press-and-move loses the race to the
     // list's own scroll gesture); desktop keeps the mouse press-and-move contract.
     // Read the test seam in the composable body: .current is @Composable-only.
-    val dragGestureDetector = remember(dragCancelRequests, dragGestureBase) {
-        CancellableDragGestureDetector(
-            dragCancelRequests,
-            base = dragGestureBase
-                ?: if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress,
-        )
-    }
+    // Raw library detectors only (desktop hang 2026-11-29): the cancellable wrapper
+    // this used to build starved every pointerInput loop after the first completed
+    // drag - see CancellableDragGestureDetector.kt for the post-mortem. Escape-cancel
+    // rides the release path: requestDragCancel below sets the flag the
+    // onDragStopped handler branches on, so the drop is never committed and the
+    // pre-drag order is restored when the pointer is released.
+    val dragGestureDetector = dragGestureBase
+        ?: if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress
     var dragCancelled by remember { mutableStateOf(false) }
     var displayAtDragStart by remember { mutableStateOf(display) }
     val requestDragCancel = remember(dragCancelRequests) {
