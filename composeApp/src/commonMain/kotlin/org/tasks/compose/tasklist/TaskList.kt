@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.compose.koinInject
 import org.tasks.preferences.TasksPreferences
+import org.tasks.extensions.isDesktop
+import sh.calvin.reorderable.DragGestureDetector
 import org.tasks.viewmodel.TaskListPreferencesViewModel
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.rememberDateFormatter
@@ -213,7 +217,12 @@ internal fun TaskList(
     val dragControl = LocalTaskDragControl.current
     val dragCancelRequests = remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }
     val dragGestureDetector = remember(dragCancelRequests) {
-        CancellableDragGestureDetector(dragCancelRequests)
+        // Touch screens arm a drag with a hold (press-and-move loses the race to the
+        // list's own scroll gesture); desktop keeps the mouse press-and-move contract.
+        CancellableDragGestureDetector(
+            dragCancelRequests,
+            base = if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress,
+        )
     }
     var dragCancelled by remember { mutableStateOf(false) }
     var displayAtDragStart by remember { mutableStateOf(display) }
@@ -368,20 +377,49 @@ internal fun TaskList(
                         // Non-consuming observation: the reorderable library owns the
                         // gesture; here the pointer is only tracked for the drop-zone
                         // decision and the live "into" indicator.
-                        val event = awaitPointerEvent()
+                        // Main (default) pass: pumping the Initial pass from this
+                        // observer breaks the reorderable library's drag tracking
+                        // (mid-drag moves stop driving the indent logic —
+                        // DragReorderUiTest regresses), so the release position is only
+                        // sampled best-effort here; the coordinator revalidates its
+                        // target at endDrag regardless, and the watchdog below covers
+                        // releases that never arrive at all.
+                        val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull() ?: continue
-                        if (!change.pressed) continue
-                        pointerX = change.position.x
-                        // Cross-pane drag: report the pointer in window space. Compose's
-                        // pointer capture keeps delivering this pane's drag events even
-                        // after the pointer travels over the neighbouring pane, which is
-                        // what makes the conversion (and the coordinator hit test on the
-                        // other side) work.
+                        // Touch dead-drag watchdog: a gesture whose up never arrived
+                        // (touch releases can be swallowed at pane boundaries) leaves
+                        // the library mid-drag with a frozen ghost/lifted row and this
+                        // pane still holding a live dragTask. Any NEW press while the
+                        // coordinator still believes a drag is in flight can only be
+                        // that stale session — recover it as a cancel (pre-drag order
+                        // restored, ghost withdrawn, no move) before handling the press.
+                        if (event.type == PointerEventType.Press &&
+                            event.changes.size == 1 &&
+                            coordinator != null && coordinator.dragging
+                        ) {
+                            if (dragTask != null) {
+                                dragCancelled = false
+                                display = displayAtDragStart
+                                dragTask = null
+                                dragControl?.end(requestDragCancel)
+                                lastSplitHit.value = null
+                            }
+                            coordinator.cancelDrag()
+                        }
+                        // Cross-pane drag: report the pointer in window space — on the
+                        // release too, so endDrag revalidates the target against the
+                        // position the finger actually lifted at. Compose's pointer
+                        // capture keeps delivering this pane's drag events even after the
+                        // pointer travels over the neighbouring pane, which is what makes
+                        // the conversion (and the coordinator hit test on the other side)
+                        // work.
                         if (coordinator != null && dragTask != null) {
                             listCoordinates.value?.let {
                                 coordinator.updateDrag(it.localToWindow(change.position))
                             }
                         }
+                        if (!change.pressed) continue
+                        pointerX = change.position.x
                         val drag = dragTask ?: continue
                         val pos = display.indexOfFirst { sectionIndex ->
                             !tasksRef.isHeader(sectionIndex) &&

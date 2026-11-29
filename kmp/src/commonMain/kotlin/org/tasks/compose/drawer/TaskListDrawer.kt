@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -344,8 +345,15 @@ fun FilterItem(
                     else -> Color.Transparent
                 }
             )
-            .clickable(onClick = rowClick),
-        onClick = rowClick,
+            // Split-screen touch entry: long-press opens the list in the secondary pane, the
+            // same transition Ctrl/Cmd-click performs on desktop. With no split handler the
+            // long-press is absent and the row behaves as a plain clickable again.
+            .combinedClickable(onLongClick = onCtrlClick, onClick = rowClick),
+        // With a split handler present, combinedClickable above owns the whole gesture
+        // (tap = click, long-press = split). MenuRow must not add its own clickable: the
+        // inner detector sits closer to the children, sees the Default pass first, and
+        // consumes every press as a plain click - so a long-press never completed.
+        onClick = if (onCtrlClick != null) null else rowClick,
     ) {
         TasksIcon(
             label = item.icon,

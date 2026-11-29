@@ -98,28 +98,45 @@ class SplitDragCoordinator {
         sourcePaneIndex = paneIndex
         sourceTaskId = taskId
         sourceTaskTitle = taskTitle
+        lastPointer = null
         dragging = true
         dropTarget = null
     }
 
     /** Feed the pointer in window coordinates; resolves (or clears) the cross target. */
     fun updateDrag(pointerInWindow: Offset) {
+        lastPointer = pointerInWindow
         dropTarget = resolveTarget(pointerInWindow)
     }
+
+    /** Last pointer fed to [updateDrag]; [endDrag] revalidates the target against it. */
+    private var lastPointer: Offset? = null
 
     /**
      * Finish the drag. Returns true when the drop went to another pane (the source must
      * then skip its intra-list commit); fires the target's [PaneHandle.onDropHere].
+     *
+     * The target is REVALIDATED against the last known pointer before the move is
+     * committed: the armed [dropTarget] may be stale (touch pointers jitter across the
+     * pane boundary on the final event before the up, and the observer only samples
+     * pressed events). A release that is no longer over the target pane falls through
+     * to the source pane's ordinary reorder/reparent path instead of performing a
+     * cross-list move the user never finished — the same-column release is never a
+     * cross move, and never a cancel either.
      */
     fun endDrag(): Boolean {
         val target = dropTarget
+        val pointer = lastPointer
+        lastPointer = null
+        val stillOverTarget = target != null && pointer != null &&
+            panes[target.paneIndex]?.hitTest(pointer) != null
         dropTarget = null
         sourcePaneIndex = -1
         dragging = false
         sourceTaskTitle = ""
         val taskId = sourceTaskId
         sourceTaskId = 0L
-        if (target != null && taskId != 0L) {
+        if (target != null && stillOverTarget && taskId != 0L) {
             panes[target.paneIndex]?.onDropHere?.invoke(taskId, target.parentTaskId)
             return true
         }
@@ -134,6 +151,7 @@ class SplitDragCoordinator {
      */
     fun cancelDrag() {
         dropTarget = null
+        lastPointer = null
         sourcePaneIndex = -1
         sourceTaskId = 0L
         dragging = false

@@ -24,9 +24,16 @@ import sh.calvin.reorderable.DragGestureDetector
  * cancel that lands between two drags can never pre-arm the next one: the watcher
  * only observes changes DURING its own gesture (the detector is only running
  * while a gesture is in flight).
+ *
+ * [base] selects the underlying drag semantics: [DragGestureDetector.Press]
+ * (press-and-move, the desktop mouse contract) or [DragGestureDetector.LongPress]
+ * (hold-then-drag, the touch contract — on touch screens a plain press-and-move
+ * drag loses every race to the list's own scroll gesture, so a drag must be
+ * armed by holding first). The cancel race below wraps either one identically.
  */
 internal class CancellableDragGestureDetector(
     private val cancelRequests: StateFlow<Long>,
+    private val base: DragGestureDetector = DragGestureDetector.Press,
 ) : DragGestureDetector {
     override suspend fun PointerInputScope.detect(
         onDragStart: (Offset) -> Unit,
@@ -37,7 +44,7 @@ internal class CancellableDragGestureDetector(
         coroutineScope {
             var settled = false
             val gesture = launch(start = CoroutineStart.UNDISPATCHED) {
-                with(DragGestureDetector.Press) {
+                with(base) {
                     detect(
                         onDragStart = onDragStart,
                         onDragEnd = {

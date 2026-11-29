@@ -167,8 +167,7 @@ class SplitDragCoordinatorTest {
     }
 
     @Test
-    fun removingTheTargetPaneCancelsThePendingDrop() {
-        val c = SplitDragCoordinator()
+    fun removingTheTargetPaneCancelsThePendingDrop() {        val c = SplitDragCoordinator()
         val dropped = Recorder()
         c.updatePane(0, pane(inLeft))
         c.updatePane(1, pane(inRight, recorder = dropped))
@@ -178,5 +177,63 @@ class SplitDragCoordinatorTest {
         assertNull(c.dropTarget)
         assertFalse(c.endDrag())
         assertEquals(0, dropped.calls)
+    }
+
+    // Touch release contract (bug found on the Android tablet 2026-11-29: a drag armed
+    // by long-press drifted over the boundary, the finger lifted back in the SOURCE
+    // pane, and the stale target still owned the release — leaving a frozen ghost).
+
+    @Test
+    fun releaseBackOverSourceIsNeverACrossMove() {
+        // The observer feeds the up position before the library ends the drag: the last
+        // sample over the SOURCE pane clears the armed target, so the release falls
+        // through to the ordinary intra-list reorder path.
+        val c = SplitDragCoordinator()
+        val dropped = Recorder()
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(1, pane(inRight, recorder = dropped))
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f)) // crossed into the target: armed
+        assertNotNull(c.dropTarget)
+        c.updateDrag(Offset(50f, 50f)) // lifted again over the source pane
+        assertNull(c.dropTarget)
+        assertFalse(c.endDrag())
+        assertEquals(0, dropped.calls)
+    }
+
+    @Test
+    fun endDragRevalidatesTheTargetAtTheLastPointer() {
+        // Second line of defense: even with a target still armed, endDrag re-hit-tests
+        // the last known pointer; a target that no longer contains it (the pane gave a
+        // different answer since the last sample) does not receive the drop.
+        val c = SplitDragCoordinator()
+        val dropped = Recorder()
+        var targetAnswers = true
+        c.updatePane(0, pane(inLeft))
+        c.updatePane(
+            1,
+            SplitDragCoordinator.PaneHandle(
+                acceptsDrops = { true },
+                onDropHere = { id, parent ->
+                    dropped.calls++
+                    dropped.taskId = id
+                    dropped.parentTaskId = parent
+                },
+                hitTest = {
+                    if (targetAnswers && inRight.contains(it)) {
+                        SplitDragCoordinator.PaneDropHit(0L, insertIndex = 1, ghostIndent = 1)
+                    } else {
+                        null
+                    }
+                },
+            ),
+        )
+        c.beginDrag(0, 42L)
+        c.updateDrag(Offset(150f, 50f))
+        assertNotNull(c.dropTarget)
+        targetAnswers = false // the pane stopped accepting this position before release
+        assertFalse(c.endDrag())
+        assertEquals(0, dropped.calls)
+        assertFalse(c.dragging)
     }
 }
