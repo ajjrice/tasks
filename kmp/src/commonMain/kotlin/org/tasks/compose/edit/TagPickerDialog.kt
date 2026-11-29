@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import org.tasks.compose.PlatformBackHandler
 import org.tasks.compose.pickers.TagPicker
@@ -39,12 +41,21 @@ fun TagPickerDialog(
         }
     }
     PlatformBackHandler(enabled = true, onBack = back)
+    // Height wraps the tag list but never exceeds 90% of the window height.
+    // Captured here, in the parent scope, before entering the dialog window.
+    // Headless/test windows report size 0 — fall back to the legacy 500dp cap.
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val maxHeight = if (windowHeightPx > 0) {
+        with(LocalDensity.current) { (windowHeightPx * 0.9f).toDp() }
+    } else {
+        500.dp
+    }
     BasicAlertDialog(
         onDismissRequest = commit,
         modifier = Modifier
             .padding(vertical = 32.dp)
             .fillMaxWidth()
-            .heightIn(max = 500.dp),
+            .heightIn(max = maxHeight),
     ) {
         Surface(
             shape = MaterialTheme.shapes.large,
@@ -54,6 +65,7 @@ fun TagPickerDialog(
             TagPicker(
                 viewModel = viewModel,
                 onBackClicked = back,
+                onPickSingle = commit,
                 getTagIcon = getTagIcon,
                 getTagColor = getTagColor,
             )

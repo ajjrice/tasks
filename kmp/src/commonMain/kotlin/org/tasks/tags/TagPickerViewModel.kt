@@ -100,6 +100,15 @@ open class TagPickerViewModel(
         }
     }
 
+    /** Replace the whole selection with exactly this one tag (name-click fast path). */
+    suspend fun selectOnly(tagData: TagData) {
+        val tag = if (tagData.id == null) getOrCreateDirty(tagData.name.orEmpty()) else tagData
+        val key = tag.remoteId ?: return
+        selected.clear()
+        partiallySelected.clear()
+        selected[key] = tag
+    }
+
     suspend fun createNew(name: String) {
         val tag = getOrCreateDirty(name)
         tag.remoteId?.let { selected[it] = tag }
