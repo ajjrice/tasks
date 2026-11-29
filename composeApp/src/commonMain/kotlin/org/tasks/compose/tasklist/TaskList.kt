@@ -216,12 +216,15 @@ internal fun TaskList(
     // its original slot.
     val dragControl = LocalTaskDragControl.current
     val dragCancelRequests = remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }
-    val dragGestureDetector = remember(dragCancelRequests) {
-        // Touch screens arm a drag with a hold (press-and-move loses the race to the
-        // list's own scroll gesture); desktop keeps the mouse press-and-move contract.
+    val dragGestureBase = LocalTaskDragGestureBase.current
+    // Touch screens arm a drag with a hold (press-and-move loses the race to the
+    // list's own scroll gesture); desktop keeps the mouse press-and-move contract.
+    // Read the test seam in the composable body: .current is @Composable-only.
+    val dragGestureDetector = remember(dragCancelRequests, dragGestureBase) {
         CancellableDragGestureDetector(
             dragCancelRequests,
-            base = if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress,
+            base = dragGestureBase
+                ?: if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress,
         )
     }
     var dragCancelled by remember { mutableStateOf(false) }
@@ -268,6 +271,17 @@ internal fun TaskList(
                         null
                     } else {
                         val local = coords.windowToLocal(window)
+                        // Horizontal containment (device bug 2026-11-29): windowToLocal
+                        // does not clamp, and the row hit-test below is y-only — a
+                        // pointer over the NEIGHBOURING pane at the same height used to
+                        // count as a hit here, so a drag drifting back out of this pane
+                        // never cleared its target (the ghost guard then pinned the
+                        // stale hit forever, making the drag feel stuck). A point
+                        // outside the list's viewport width is not in this pane.
+                        val viewportWidth = listState.layoutInfo.viewportSize.width
+                        if (local.x < 0f || local.x > viewportWidth) {
+                            null
+                        } else {
                         val overGhost = listState.layoutInfo.visibleItemsInfo.any {
                             it.key == SPLIT_GHOST_KEY &&
                                 local.y >= it.offset && local.y < it.offset + it.size
@@ -284,6 +298,7 @@ internal fun TaskList(
                                     if (si != null) tasks.getItem(si).indent else 0
                                 },
                             )?.also { lastSplitHit.value = it }
+                        }
                         }
                     }
                 },
@@ -371,7 +386,7 @@ internal fun TaskList(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { listCoordinates.value = it }
-            .pointerInput(Unit) {
+            .pointerInput(splitPaneIndex, coordinator) {
                 awaitPointerEventScope {
                     while (true) {
                         // Non-consuming observation: the reorderable library owns the
@@ -415,7 +430,10 @@ internal fun TaskList(
                         // work.
                         if (coordinator != null && dragTask != null) {
                             listCoordinates.value?.let {
-                                coordinator.updateDrag(it.localToWindow(change.position))
+                                val win = it.localToWindow(change.position)
+                                if (event.type != PointerEventType.Move) {
+                                }
+                                coordinator.updateDrag(win)
                             }
                         }
                         if (!change.pressed) continue

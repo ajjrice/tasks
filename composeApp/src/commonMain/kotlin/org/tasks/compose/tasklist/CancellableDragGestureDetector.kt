@@ -1,5 +1,7 @@
 package org.tasks.compose.tasklist
 
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -43,6 +45,7 @@ internal class CancellableDragGestureDetector(
     ): Unit {
         coroutineScope {
             var settled = false
+            var dbgStarts = 0
             val gesture = launch(start = CoroutineStart.UNDISPATCHED) {
                 with(base) {
                     detect(
@@ -77,3 +80,13 @@ internal class CancellableDragGestureDetector(
         }
     }
 }
+
+/**
+ * Test seam: forces the drag ARM semantics ([DragGestureDetector.Press] for
+ * press-and-move, [DragGestureDetector.LongPress] for hold-then-drag) regardless of
+ * platform. Null (the default) keeps the platform choice in TaskList: press on
+ * desktop, long-press on touch. Desktop UI tests provide [DragGestureDetector.LongPress]
+ * to exercise the touch contract without a touch device.
+ */
+val LocalTaskDragGestureBase: ProvidableCompositionLocal<DragGestureDetector?> =
+    compositionLocalOf { null }
