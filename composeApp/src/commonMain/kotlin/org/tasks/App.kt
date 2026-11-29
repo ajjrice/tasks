@@ -196,6 +196,8 @@ import org.tasks.compose.accounts.requiresPro
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.tasklist.CaldavTaskReorderer
 import org.tasks.compose.split.SplitDragCoordinator
+import org.tasks.compose.split.SplitDivider
+import org.tasks.compose.split.SplitLayout
 import org.tasks.compose.split.SplitPaneEditor
 import org.tasks.compose.split.SplitTransitions
 import org.tasks.compose.split.TaskPaneRole
@@ -1020,6 +1022,18 @@ fun App(
                 pickTargetTaskId == null
             val currentSplitActive by rememberUpdatedState(splitActive)
 
+            // Draggable + persisted divider (Alex tweak 2026-11-29): the primary
+            // pane's width share, clamped by SplitLayout; loaded once from
+            // DataStore, written back when a divider drag ends.
+            var splitFraction by remember { mutableFloatStateOf(SplitLayout.DEFAULT_FRACTION) }
+            var splitRowWidthPx by remember { mutableFloatStateOf(0f) }
+            val splitScope = rememberCoroutineScope()
+            LaunchedEffect(Unit) {
+                splitFraction = SplitLayout.clamp(
+                    tasksPreferences.get(TasksPreferences.splitPaneFraction, SplitLayout.DEFAULT_FRACTION),
+                )
+            }
+
             // Auto "My order" while split is active (Alex tweak 2026-11-29): the
             // drag affordances and cross-pane drops require the manual sort, but
             // lists should not be left in manual sort after split ends. The VM-side
@@ -1343,8 +1357,12 @@ fun App(
                             if (currentSplitActive && secondary != null &&
                                 secondaryVm != null && pickerVm != null
                             ) {
-                                Row(modifier = Modifier.fillMaxSize()) {
-                                    Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .onSizeChanged { splitRowWidthPx = it.width.toFloat() },
+                                ) {
+                                    Box(modifier = Modifier.weight(splitFraction)) {
                                         val editA = splitEditA
                                         if (editA != null) {
                                             SplitPaneEditor(
@@ -1384,13 +1402,20 @@ fun App(
                                             )
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .width(1.dp)
-                                            .fillMaxHeight()
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    ) {}
-                                    Box(modifier = Modifier.weight(1f)) {
+                                    SplitDivider(
+                                        onDrag = { dx ->
+                                            splitFraction = SplitLayout.dragFraction(
+                                                splitFraction, dx, splitRowWidthPx,
+                                            )
+                                        },
+                                        onDragEnd = {
+                                            val f = splitFraction
+                                            splitScope.launch {
+                                                tasksPreferences.set(TasksPreferences.splitPaneFraction, f)
+                                            }
+                                        },
+                                    )
+                                    Box(modifier = Modifier.weight(1f - splitFraction)) {
                                         val editB = splitEditB
                                         if (editB != null) {
                                             SplitPaneEditor(

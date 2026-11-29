@@ -1,5 +1,11 @@
 package org.tasks.compose.split
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -7,8 +13,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import org.koin.compose.viewmodel.koinViewModel
 import org.tasks.NewListDialogHost
 import org.tasks.TaskEditDestination
 import org.tasks.TaskEditScreen
@@ -16,7 +27,6 @@ import org.tasks.filters.Filter
 import org.tasks.themes.isDarkTheme
 import org.tasks.viewmodel.FilterPickerViewModel
 import org.tasks.viewmodel.TaskEditViewModel
-import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Split-screen dual lists (SPEC-split-screen-lists.md). The state transitions live here as
@@ -166,4 +176,72 @@ class SplitEditorState {
 
     /** Also used when the pane's filter changes: an open editor belongs to the previous view. */
     internal fun clear() = close()
+}
+
+/**
+ * Pane-split layout math (Alex divider tweak 2026-11-29): the split divider is
+ * draggable within a clamped band so neither pane can be starved to zero. The
+ * fraction (primary pane share, 0..1) is persisted; the pure functions here keep
+ * the clamp/drag math testable without a Compose tree.
+ */
+object SplitLayout {
+    const val DEFAULT_FRACTION = 0.5f
+    const val MIN_FRACTION = 0.2f
+    const val MAX_FRACTION = 0.8f
+
+    fun clamp(fraction: Float): Float = fraction.coerceIn(MIN_FRACTION, MAX_FRACTION)
+
+    /** Apply a horizontal divider drag of [dragAmountPx] inside a container [widthPx] wide. */
+    fun dragFraction(fraction: Float, dragAmountPx: Float, widthPx: Float): Float =
+        if (widthPx <= 0f) fraction else clamp(fraction + dragAmountPx / widthPx)
+}
+
+/**
+ * The draggable divider between split panes: a wide invisible hit area with a
+ * hairline in the middle that thickens/highlights while dragging. Drag deltas
+ * convert to a pane fraction through [SplitLayout.dragFraction] using the
+ * container width measured by the caller.
+ */
+@Composable
+fun SplitDivider(
+    onDrag: (dragAmountPx: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .width(16.dp)
+            .fillMaxHeight()
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { dragging = true },
+                    onDragEnd = {
+                        dragging = false
+                        onDragEnd()
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        onDragEnd()
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .width(if (dragging) 3.dp else 1.dp)
+                .fillMaxHeight()
+                .background(
+                    if (dragging) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ),
+        )
+    }
 }

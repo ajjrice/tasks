@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -170,6 +171,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val taskListShowFullDescription = booleanPreferencesKey("task_list_show_full_description")
         val taskListShowLinks = booleanPreferencesKey("task_list_show_links")
         val taskListPerListSort = booleanPreferencesKey("task_list_per_list_sort")
+        val splitPaneFraction = floatPreferencesKey("split_pane_fraction")
         val taskListChipAppearance = intPreferencesKey("task_list_chip_appearance")
         val taskListSubtaskChips = booleanPreferencesKey("task_list_subtask_chips")
         val taskListStartDateChips = booleanPreferencesKey("task_list_start_date_chips")

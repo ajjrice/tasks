@@ -68,4 +68,20 @@ class SplitTransitionsTest {
         assertEquals(work, SplitTransitions.afterPrimaryTap(work, null))
         assertNull(SplitTransitions.afterPrimaryTap(null, inbox))
     }
+
+    @Test
+    fun dividerDragScalesToTheContainerWidth() {
+        // A 100px drag in a 1000px container moves the fraction by exactly 0.1.
+        assertEquals(0.6f, SplitLayout.dragFraction(0.5f, 100f, 1000f), 0.0001f)
+        assertEquals(0.4f, SplitLayout.dragFraction(0.5f, -100f, 1000f), 0.0001f)
+        // An unmeasured container (0 width) must never move the divider.
+        assertEquals(0.5f, SplitLayout.dragFraction(0.5f, 500f, 0f), 0.0001f)
+    }
+
+    @Test
+    fun dividerDragClampsSoNeitherPaneIsStarved() {
+        assertEquals(SplitLayout.MAX_FRACTION, SplitLayout.dragFraction(0.5f, 100_000f, 1000f), 0.0001f)
+        assertEquals(SplitLayout.MIN_FRACTION, SplitLayout.dragFraction(0.5f, -100_000f, 1000f), 0.0001f)
+        assertEquals(SplitLayout.DEFAULT_FRACTION, SplitLayout.clamp(SplitLayout.DEFAULT_FRACTION), 0.0001f)
+    }
 }
