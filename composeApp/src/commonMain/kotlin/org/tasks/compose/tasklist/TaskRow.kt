@@ -215,7 +215,7 @@ internal fun TaskRow(
                     // and the second line carries the ellipsis. Both the plain and
                     // the "Full task title" paths use the same clamp; the option now
                     // only controls title shortening (titleContent), not line count.
-                    components = clampedTitleComponents(),
+                    components = clampedTitleComponents(titleColor),
                     animations = markdownAnimations(animateTextSize = { this }),
                     modifier = Modifier.weight(1f),
                 )
@@ -362,8 +362,16 @@ internal fun TaskRow(
  * on overflow (whole-app tweak 2026-11-29): long titles wrap over up to two lines
  * rather than clamping to one truncated line or growing unbounded. Inline
  * markdown formatting is preserved; only the line count is capped.
+ *
+ * [titleColor] must be threaded through explicitly: this custom paragraph
+ * component REPLACES the library's renderer, which applies `MarkdownColors.text`
+ * to its own `Text`. Without the colour parameter here, completed/unstarted
+ * titles silently fall back to `LocalContentColor` (black) and the grey-out
+ * branch in [titleColor] never reaches the screen (regression found 2026-11-29;
+ * span styles from the annotator — links, code — still override the colour for
+ * those elements, matching the library's own layering).
  */
-internal fun clampedTitleComponents(): MarkdownComponents = markdownComponents(
+internal fun clampedTitleComponents(titleColor: Color): MarkdownComponents = markdownComponents(
     paragraph = { model ->
         val styledText = buildAnnotatedString {
             pushStyle(model.typography.paragraph.toSpanStyle())
@@ -376,6 +384,7 @@ internal fun clampedTitleComponents(): MarkdownComponents = markdownComponents(
         }
         Text(
             text = styledText,
+            color = titleColor,
             style = model.typography.paragraph,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
