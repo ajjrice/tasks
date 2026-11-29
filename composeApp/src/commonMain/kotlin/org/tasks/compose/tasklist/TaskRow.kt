@@ -210,11 +210,12 @@ internal fun TaskRow(
                             },
                         ),
                     ),
-                    components = if (style.showFullTitle) {
-                        markdownComponents()
-                    } else {
-                        singleLineTitleComponents()
-                    },
+                    // Titles WRAP UP TO TWO LINES (Alex whole-app tweak 2026-11-29):
+                    // a long title wraps instead of clamping to one truncated line,
+                    // and the second line carries the ellipsis. Both the plain and
+                    // the "Full task title" paths use the same clamp; the option now
+                    // only controls title shortening (titleContent), not line count.
+                    components = clampedTitleComponents(),
                     animations = markdownAnimations(animateTextSize = { this }),
                     modifier = Modifier.weight(1f),
                 )
@@ -357,12 +358,12 @@ internal fun TaskRow(
 }
 
 /**
- * Markdown components that clamp the title to a single line with an
- * ellipsis, mirroring the native task list (singleLine=true,
- * ellipsize=end) while the "Full task title" option is off. Inline markdown
- * formatting is preserved; only the line count is capped.
+ * Markdown components wrapping task titles to AT MOST TWO lines with an ellipsis
+ * on overflow (whole-app tweak 2026-11-29): long titles wrap over up to two lines
+ * rather than clamping to one truncated line or growing unbounded. Inline
+ * markdown formatting is preserved; only the line count is capped.
  */
-internal fun singleLineTitleComponents(): MarkdownComponents = markdownComponents(
+internal fun clampedTitleComponents(): MarkdownComponents = markdownComponents(
     paragraph = { model ->
         val styledText = buildAnnotatedString {
             pushStyle(model.typography.paragraph.toSpanStyle())
@@ -376,7 +377,7 @@ internal fun singleLineTitleComponents(): MarkdownComponents = markdownComponent
         Text(
             text = styledText,
             style = model.typography.paragraph,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     },

@@ -225,11 +225,38 @@ open class TaskListViewModel(
         return completed
     }
 
+    // Split-screen auto-manual-sort (Alex tweak 2026-11-29): cross-pane dragging
+    // only makes sense with the manual ("My order") sort, but flipping each list's
+    // stored sort would leave every list in manual sort after split ends. The force
+    // is a runtime override of the query preferences for supported filters: it
+    // reorders the visible query and lights up the drag affordances, and simply
+    // disappears when split deactivates — nothing is persisted, nothing to restore.
+    private val forceManualSort = MutableStateFlow(false)
+
+    fun setForceManualSort(enable: Boolean) {
+        if (forceManualSort.value != enable) {
+            forceManualSort.value = enable
+            invalidate()
+        }
+    }
+
     fun queryPreferences(filter: Filter): QueryPreferences =
-        if (_perListSortEnabled.value) {
-            FilterPreferences(queryPreferences, tasksPreferences, filter.key())
-        } else {
-            queryPreferences
+        (
+            if (_perListSortEnabled.value) {
+                FilterPreferences(queryPreferences, tasksPreferences, filter.key())
+            } else {
+                queryPreferences
+            }
+        ).let { prefs ->
+            if (forceManualSort.value && filter.supportsManualSort()) {
+                object : QueryPreferences by prefs {
+                    override var isManualSort: Boolean
+                        get() = true
+                        set(value) { prefs.isManualSort = value }
+                }
+            } else {
+                prefs
+            }
         }
 
     fun onCompleteTask(taskContainer: TaskContainer, newState: Boolean) {

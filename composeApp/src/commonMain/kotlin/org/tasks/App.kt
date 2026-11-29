@@ -1020,6 +1020,17 @@ fun App(
                 pickTargetTaskId == null
             val currentSplitActive by rememberUpdatedState(splitActive)
 
+            // Auto "My order" while split is active (Alex tweak 2026-11-29): the
+            // drag affordances and cross-pane drops require the manual sort, but
+            // lists should not be left in manual sort after split ends. The VM-side
+            // force is runtime-only (see TaskListViewModel.setForceManualSort): the
+            // panes reorder as "My order" while split lives and fall back to each
+            // list's own stored sort the moment it deactivates.
+            LaunchedEffect(splitActive) {
+                taskListViewModel?.setForceManualSort(splitActive)
+                splitSecondaryViewModel?.setForceManualSort(splitActive)
+            }
+
             fun createDraftInSecondary(filter: Filter) {
                 reporting.addTask("fab")
                 splitEditB = TaskEditDestination(
