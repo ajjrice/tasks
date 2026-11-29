@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,9 +77,8 @@ class TouchDragArmTest {
     }
 
     @Composable
-    private fun List(dropped: Dropped, control: TaskDragControl) {
+    private fun List(dropped: Dropped) {
         CompositionLocalProvider(
-            LocalTaskDragControl provides control,
             // Force the touch contract on the desktop test host.
             LocalTaskDragGestureBase provides DragGestureDetector.LongPress,
         ) {
@@ -125,8 +123,7 @@ class TouchDragArmTest {
     fun holdArmsTheDragAndReleaseCommitsTheReorder() = runComposeUiTest {
         runWithKoin {
             val dropped = Dropped()
-            val control = TaskDragControl()
-            setContent { List(dropped, control) }
+            setContent { List(dropped) }
             val handles = onAllNodesWithTag(DRAG_HANDLE_TAG)
             val center = handles[0].center()
             val dy = handles[2].center().y - center.y
@@ -140,7 +137,6 @@ class TouchDragArmTest {
             waitForIdle()
             assertTrue("release must commit the reorder", dropped.taskId == 1L)
             assertTrue("dropped at a later slot", dropped.dropIndex > 0)
-            assertFalse(control.activeDrag)
         }
     }
 

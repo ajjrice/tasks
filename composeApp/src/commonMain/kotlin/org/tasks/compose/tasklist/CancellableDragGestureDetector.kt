@@ -16,11 +16,10 @@ import sh.calvin.reorderable.DragGestureDetector
  * (desktop bug 2026-11-29): after one completed drag the wrapper's gesture loop
  * stayed alive and starved every subsequent pointerInput loop on the list - the
  * next drag armed nothing ("DETECT start" then silence, row frozen half-lifted).
- * Escape-cancel now rides the plain release path instead: the cancel flag is set
- * immediately, and the library's ordinary onDragStopped handler restores the
- * pre-drag order without committing (see TaskList's dragCancelled branch). The
- * only cost is cosmetic - the lifted row settles on mouse release rather than on
- * the keypress itself.
- */
+ * The Escape-cancel requirement was then retired entirely (Alex 2026-11-29): the
+ * library is used raw - no wrapper, no shared control channel, no mid-gesture
+ * aborts. Do not reintroduce any of it without proving the second-drag contract
+ * still holds (many consecutive drags on one list, split and plain mode).
+*/
 val LocalTaskDragGestureBase: ProvidableCompositionLocal<DragGestureDetector?> =
     compositionLocalOf { null }

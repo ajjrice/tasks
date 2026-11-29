@@ -204,39 +204,19 @@ internal fun TaskList(
     val density = LocalDensity.current
     var dragTask by remember { mutableStateOf<ReparentDrag?>(null) }
 
-    // Escape-cancel (drag cancel request 2026-11-28): while a manual-sort drag is
-    // in flight the chrome's back handler routes Escape through the shared
-    // TaskDragControl into requestDragCancel below. Bumping the token aborts the
-    // custom gesture detector, which fires the library's cancel path (the library
-    // routes end and cancel through the same onDragStopped); the stop handler then
-    // sees dragCancelled and restores the pre-drag display order instead of
-    // committing the drop - the library's stop animation glides the row back into
-    // its original slot.
-    val dragControl = LocalTaskDragControl.current
-    val dragCancelRequests = remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }
+    // Escape-cancel RETIRED (Alex 2026-11-29): the shared TaskDragControl channel and
+    // the cancellable gesture wrapper that aborted a drag mid-gesture both interfered
+    // with the reorderable library's pointer loop (second-drag hang - see
+    // CancellableDragGestureDetector.kt post-mortem). The library is used raw: Press
+    // on desktop, LongPress on touch (touch arms by holding; a plain press-and-move
+    // loses every race to the list's own scroll gesture). The only app-side drag
+    // state left is displayAtDragStart, which the split dead-drag watchdog below uses
+    // to recover a swallowed touch release.
     val dragGestureBase = LocalTaskDragGestureBase.current
-    // Touch screens arm a drag with a hold (press-and-move loses the race to the
-    // list's own scroll gesture); desktop keeps the mouse press-and-move contract.
     // Read the test seam in the composable body: .current is @Composable-only.
-    // Raw library detectors only (desktop hang 2026-11-29): the cancellable wrapper
-    // this used to build starved every pointerInput loop after the first completed
-    // drag - see CancellableDragGestureDetector.kt for the post-mortem. Escape-cancel
-    // rides the release path: requestDragCancel below sets the flag the
-    // onDragStopped handler branches on, so the drop is never committed and the
-    // pre-drag order is restored when the pointer is released.
     val dragGestureDetector = dragGestureBase
         ?: if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress
-    var dragCancelled by remember { mutableStateOf(false) }
     var displayAtDragStart by remember { mutableStateOf(display) }
-    val requestDragCancel = remember(dragCancelRequests) {
-        {
-            dragCancelled = true
-            dragCancelRequests.value += 1
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(requestDragCancel) {
-        onDispose { dragControl?.end(requestDragCancel) }
-    }
 
     // --- Split cross-pane drag wiring (no-ops while splitDragCoordinator == null) ---
     // Layout coordinates of the LazyColumn: the pointer observer's positions live in
@@ -419,10 +399,8 @@ internal fun TaskList(
                             coordinator != null && coordinator.dragging
                         ) {
                             if (dragTask != null) {
-                                dragCancelled = false
                                 display = displayAtDragStart
                                 dragTask = null
-                                dragControl?.end(requestDragCancel)
                                 lastSplitHit.value = null
                             }
                             coordinator.cancelDrag()
@@ -573,29 +551,14 @@ internal fun TaskList(
                     dragStartPointerX = pointerX
                     dragTask = ReparentDrag(task.id, display.indexOf(sectionIndex))
                     lastSplitHit.value = null
-                    // Escape-cancel: snapshot the pre-drag order, arm the cancel
-                    // flag, and claim the chrome's drag channel for this drag.
+                    // Snapshot the pre-drag order for the split dead-drag watchdog.
                     displayAtDragStart = display
-                    dragCancelled = false
-                    dragControl?.begin(requestDragCancel)
                     coordinator?.beginDrag(splitPaneIndex, task.id, task.title.orEmpty())
                 }
                 dragStoppedRef.value = dragStopped@{
                     dragIndentLevel = 0
                     val drag = dragTask
                     dragTask = null
-                    dragControl?.end(requestDragCancel)
-                    if (dragCancelled) {
-                        // Escape-cancel: no drop, no reparent, no cross-pane move.
-                        // Restore the pre-drag order (the row is animated back into
-                        // its original slot by the library's stop animation), and
-                        // clear the cross-pane ghost plus the pending target.
-                        dragCancelled = false
-                        display = displayAtDragStart
-                        lastSplitHit.value = null
-                        coordinator?.cancelDrag()
-                        return@dragStopped
-                    }
                     // Cross-pane release wins over the intra-list decision: the
                     // coordinator routes the move to the target pane (TaskMover, at the
                     // split scene); the source's visual settle-back happens on the data
