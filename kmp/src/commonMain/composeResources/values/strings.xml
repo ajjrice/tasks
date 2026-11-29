@@ -822,4 +822,5 @@
         <item quantity="one">Delete %1$d task</item>
         <item quantity="other">Delete %1$d tasks</item>
     </plurals>
+    <string name="sync_now">Sync now</string>
 </resources>

@@ -55,6 +55,7 @@ import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -203,9 +204,7 @@ import org.tasks.compose.split.SplitPaneEditor
 import org.tasks.compose.split.SplitTransitions
 import org.tasks.compose.split.TaskPaneRole
 import org.tasks.compose.tasklist.RowState
-import org.tasks.compose.tasklist.CompletePullToRefresh
 import org.tasks.compose.tasklist.SyncPullRefreshIndicator
-import org.tasks.compose.tasklist.WheelPullToRefreshFallback
 import org.tasks.extensions.isDesktop
 import org.tasks.compose.tasklist.TaskList
 import org.tasks.compose.tasklist.TaskRow
@@ -332,6 +331,7 @@ import org.tasks.viewmodel.SortSettingsViewModel
 import org.tasks.viewmodel.TaskEditViewModel
 import org.tasks.viewmodel.TaskListViewModel
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.sync_now
 import tasks.kmp.generated.resources.no_task_selected
 import tasks.kmp.generated.resources.add_account
 import tasks.kmp.generated.resources.add_platform_account
@@ -2928,13 +2928,11 @@ private fun TaskListPane(
     val refreshState = rememberPullToRefreshState()
     val backgroundWork = koinInject<BackgroundWork>()
     val scope = rememberCoroutineScope()
-    // A mouse wheel or trackpad pull has no release event, and the box only requests
-    // a refresh on release. This completes such a pull from the box's own state, so a
-    // wheel pull that fills the indicator also requests the sync. See
-    // CompletePullToRefresh for details.
-    CompletePullToRefresh(refreshState, { state.syncOngoing }) {
-        scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
-    }
+    // Manual sync. The desktop wheel "pull to refresh" that used to trigger this was
+    // removed (2026-11-29): its fallback consumed every wheel event the list did not
+    // claim, and whenever the list's wheel claiming glitched the fallback kept eating
+    // all wheel scroll — the split-view left-pane scroll freeze. A button replaces it.
+    val syncNow: () -> Unit = { scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) } }
     val floatingToolbarScrollBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
         exitDirection = androidx.compose.material3.FloatingToolbarExitDirection.Bottom,
     )
@@ -3140,19 +3138,14 @@ private fun TaskListPane(
                 onRefresh = {
                     scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
                 },
-                // Desktop only: the box's own pull (nested-scroll/fling) path is
+                // Desktop: the box's own pull (nested-scroll/fling) path is
                 // disabled. With wheel and trackpad input it triggers on incidental
-                // top-edge residuals from normal scrolling. WheelPullToRefreshFallback
-                // is the desktop trigger instead; the box keeps hosting the indicator
-                // and its isRefreshing-driven animation (which also shows for automatic
-                // syncs). Android and iOS keep the native touch path.
+                // top-edge residuals from normal scrolling. Manual sync is the
+                // desktop trigger (refresh button in the top bar); the box keeps
+                // hosting the indicator and its isRefreshing-driven animation (which
+                // also shows for automatic syncs). Android and iOS keep the native
+                // touch path.
                 enabled = !isDesktop,
-                // The default threshold (80.dp) requires 160.dp of physical input for a
-                // full pull (distanceFraction = input * 0.5 / threshold), which a trackpad
-                // swipe rarely produces before the fingers run off the pad. 40.dp halves
-                // that to a single firm swipe; the box's own touch trigger and the
-                // CompletePullToRefresh wheel completion both key off the same state.
-                threshold = 40.dp,
                 state = refreshState,
                 modifier = Modifier.fillMaxSize(),
                 indicator = {
@@ -3163,60 +3156,49 @@ private fun TaskListPane(
                     )
                 },
             ) {
-                // The box's nested-scroll path only sees residuals from a list that
-                // claimed the wheel, so at the top of a list that cannot scroll up
-                // (e.g. one that fits the viewport) a wheel pull can never start.
-                // This hands exactly those orphaned wheel events to the same refresh
-                // state; see the fallback's KDoc for the library evidence.
-                WheelPullToRefreshFallback(
-                    state = refreshState,
-                    isRefreshing = state.syncOngoing,
-                    threshold = 40.dp,
-                ) {
-                    TaskList(
-                        tasks = results.tasks,
-                        filter = state.filter,
-                        chipDataProvider = chipDataProvider,
-                        listState = listState,
-                        topPadding = topBarHeight,
-                        bottomPadding =
-                            if (searchActive) 88.dp + SEARCH_BAR_HEIGHT + 8.dp else 88.dp,
-                        selectedTaskId = selectedTaskId,
-                        dragEnabled = manualSort,
-                        onTaskDrop = { taskId, dropIndex -> dropTask(taskId, dropIndex) },
-                        onTaskReparent = { taskId, targetTaskId -> reparentTask(taskId, targetTaskId) },
-                        onTaskOutdent = { taskId, dropIndex -> outdentTask(taskId, dropIndex) },
-                        splitDragCoordinator = splitDragCoordinator,
-                        splitPaneIndex = splitPaneIndex,
-                        splitAcceptsDrops = splitAcceptsDrops,
-                        onSplitDropHere = onSplitDropHere,
-                        onTaskClick = { task ->
-                            if (pickMode) {
-                                // Pick instead of open: the tap lands the destination in
-                                // the edit pane's panel; the rows stay put so another
-                                // row can be tapped to re-pick.
-                                onPickTask(task)
-                            } else {
-                                onTaskClick(TaskEditDestination(task.id, task.uuid))
-                            }
-                        },
-                        onCompleteTask = { task, newState ->
-                            viewModel.onCompleteTask(task, newState)
-                            if (newState) {
-                                reporting.completeTask("task_list")
-                            }
-                        },
-                        onToggleGroup = { viewModel.toggleCollapsed(it) },
-                        onToggleSubtasks = { id, collapsed ->
-                            viewModel.toggleSubtasks(id, collapsed)
-                        },
-                        onFilterClick = { filter ->
-                            viewModel.setFilter(filter)
-                        },
-                        is24Hour = org.tasks.time.is24HourFormat(),
-                        highlightedTaskId = pickedTaskId,
-                    )
-                }
+                TaskList(
+                    tasks = results.tasks,
+                    filter = state.filter,
+                    chipDataProvider = chipDataProvider,
+                    listState = listState,
+                    topPadding = topBarHeight,
+                    bottomPadding =
+                        if (searchActive) 88.dp + SEARCH_BAR_HEIGHT + 8.dp else 88.dp,
+                    selectedTaskId = selectedTaskId,
+                    dragEnabled = manualSort,
+                    onTaskDrop = { taskId, dropIndex -> dropTask(taskId, dropIndex) },
+                    onTaskReparent = { taskId, targetTaskId -> reparentTask(taskId, targetTaskId) },
+                    onTaskOutdent = { taskId, dropIndex -> outdentTask(taskId, dropIndex) },
+                    splitDragCoordinator = splitDragCoordinator,
+                    splitPaneIndex = splitPaneIndex,
+                    splitAcceptsDrops = splitAcceptsDrops,
+                    onSplitDropHere = onSplitDropHere,
+                    onTaskClick = { task ->
+                        if (pickMode) {
+                            // Pick instead of open: the tap lands the destination in
+                            // the edit pane's panel; the rows stay put so another
+                            // row can be tapped to re-pick.
+                            onPickTask(task)
+                        } else {
+                            onTaskClick(TaskEditDestination(task.id, task.uuid))
+                        }
+                    },
+                    onCompleteTask = { task, newState ->
+                        viewModel.onCompleteTask(task, newState)
+                        if (newState) {
+                            reporting.completeTask("task_list")
+                        }
+                    },
+                    onToggleGroup = { viewModel.toggleCollapsed(it) },
+                    onToggleSubtasks = { id, collapsed ->
+                        viewModel.toggleSubtasks(id, collapsed)
+                    },
+                    onFilterClick = { filter ->
+                        viewModel.setFilter(filter)
+                    },
+                    is24Hour = org.tasks.time.is24HourFormat(),
+                    highlightedTaskId = pickedTaskId,
+                )
             }
         }
 
@@ -3272,6 +3254,15 @@ private fun TaskListPane(
                     )
                 },
                 actions = {
+                    SmallFloatingActionButton(
+                        onClick = syncNow,
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
+                        SymbolIcon(
+                            TasksIcons.REFRESH,
+                            contentDescription = stringResource(Res.string.sync_now),
+                        )
+                    }
                     SubtaskFoldMenuButton(
                         onCollapseAll = viewModel::collapseAllSubtasks,
                         onExpandAll = viewModel::expandAllSubtasks,
