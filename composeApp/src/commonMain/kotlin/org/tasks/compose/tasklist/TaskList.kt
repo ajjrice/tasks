@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -370,6 +368,13 @@ internal fun TaskList(
     }
 
     val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+        // Cross-pane freeze (Alex redesign 2026-11-29): while this pane's drag has a
+        // live target in ANOTHER pane (dropTarget resolves only for other panes), the
+        // source display freezes. The dragged row stays at its original position,
+        // greyed out, instead of an empty placeholder chasing the pointer's Y across
+        // the split; drifting back over this pane resumes intra-list reordering from
+        // the untouched starting order.
+        if (coordinator?.dropTarget != null) return@rememberReorderableLazyListState
         // from/to keys are the LazyColumn item keys (stable across header offsets),
         // so the data list is located by key, exactly as the library's demo does.
         val d = display.toMutableList()
@@ -633,17 +638,18 @@ internal fun TaskList(
                     onDragStopped = { dragStoppedRef.value() },
                     dragGestureDetector = dragGestureDetector,
                 )
-                // Cross-pane carry (P2.1): once the pointer rests over ANOTHER pane
-                // (dropTarget resolves only for other panes), this row hides entirely —
-                // the task "leaves" its home list and lives as the target pane's ghost
-                // row. Space is held (alpha, not visibility) so nothing below jumps, and
-                // dragging back over this pane brings the row straight back.
+                // Cross-pane carry (redesign 2026-11-29): once the pointer rests over
+                // ANOTHER pane (dropTarget resolves only for other panes), this row
+                // stays at its original position (the onMove freeze above holds the
+                // order) and greys out — the home list visibly "holds" the task while
+                // the target pane previews the insertion. Drifting back over this pane
+                // restores full strength and intra-list dragging continues from here.
                 val draggedAway = isDragging && coordinator?.dropTarget != null
                 Surface(
                     modifier = Modifier
-                        .graphicsLayer { alpha = if (draggedAway) 0f else 1f }
+                        .graphicsLayer { alpha = if (draggedAway) 0.35f else 1f }
                         .then(if (draggedAway) Modifier.testTag(SPLIT_ROW_AWAY_TAG) else Modifier),
-                    shadowElevation = elevation,
+                    shadowElevation = if (draggedAway) 0.dp else elevation,
                     color = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     } else {
@@ -703,30 +709,36 @@ internal const val SPLIT_ROW_AWAY_TAG = "split-row-away"
  */
 @Composable
 private fun SplitGhostRow(title: String, indent: Int) {
-    Row(
+    // Same lift treatment as the intra-column dragged row (TaskList's ReorderableItem):
+    // elevated surfaceContainerHighest surface, so a cross-pane drop previews exactly
+    // like a within-column drag - the title rides in a lifted row and the real rows
+    // below shift out of its way.
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(SPLIT_GHOST_TAG)
-            .padding(start = (INDENT_STEP_DP * indent).dp)
-            .defaultMinSize(minHeight = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .testTag(SPLIT_GHOST_TAG),
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
-        // handle + checkbox slots, matching TaskRow's leading metrics
-        Spacer(Modifier.width(96.dp))
-        Text(
-            text = title,
-            maxLines = 1,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 16.dp)
-                .background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                    RoundedCornerShape(8.dp),
-                )
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        )
+                .fillMaxWidth()
+                .padding(start = (INDENT_STEP_DP * indent).dp)
+                .defaultMinSize(minHeight = 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // handle + checkbox slots, matching TaskRow's leading metrics
+            Spacer(Modifier.width(96.dp))
+            Text(
+                text = title,
+                maxLines = 1,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 16.dp),
+            )
+        }
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -184,6 +185,52 @@ class SplitCrossPaneDragTest {
             assertEquals(0, captured.crossCalls)
             assertEquals(2L, captured.intraDropTaskId)
             assertEquals(0, captured.intraDropIndex)
+        }
+    }
+
+    @Test
+    fun dragAcrossThenBackAndReleasedOverSourceSettlesHomeWithNoMove() = runComposeUiTest {
+        runWithKoin {
+            val captured = Captured()
+            val coordinator = SplitDragCoordinator()
+            setContent { TwoPanes(captured, coordinator) }
+            val handles = onAllNodesWithTag(DRAG_HANDLE_TAG)
+            val home = handles[0].center()
+            val overY = onNodeWithText("Y").fetchSemanticsNode().boundsInRoot.center
+            // The device-reported hang (2026-11-29): drag over the other pane, drift
+            // BACK without releasing, release over the source. The task must settle
+            // home: no cross-pane move, no intra-list drop (the source display froze
+            // while away, so the release position IS the original position), and the
+            // coordinator must not hold a live target afterwards.
+            handles[0].performTouchInput {
+                down(home)
+                advanceEventTime(80)
+                // Gradual crossing: the FIRST small moves may still reorder the source
+                // (the library sees the move before the pane observer arms the freeze,
+                // same as on device), but every move once the pointer is over the
+                // other pane is frozen, and the trip back unfreezes into the original
+                // order. Steps + dwells mirror real pointer travel.
+                for (i in 1..6) {
+                    moveTo(home + (overY - home) * (i / 6f))
+                    advanceEventTime(16)
+                }
+                advanceEventTime(80)
+                for (i in 1..6) {
+                    moveTo(overY + (home - overY) * (i / 6f))
+                    advanceEventTime(16)
+                }
+                advanceEventTime(80)
+                up()
+            }
+            waitForIdle()
+            assertEquals(0, captured.crossCalls)
+            assertNull(captured.intraDropTaskId)
+            assertNull(captured.reparentTaskId)
+            assertNull(captured.outdentTaskId)
+            assertNull(coordinator.dropTarget)
+            assertEquals(false, coordinator.dragging)
+            onNodeWithTag(SPLIT_GHOST_TAG).assertDoesNotExist()
+            onAllNodesWithTag(SPLIT_ROW_AWAY_TAG).assertCountEquals(0)
         }
     }
 
