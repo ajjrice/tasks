@@ -10,7 +10,12 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -103,6 +108,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -3143,29 +3149,16 @@ private fun TaskListPane(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
-            is TasksResults.Results -> PullToRefreshBox(
-                isRefreshing = state.syncOngoing,
-                onRefresh = {
-                    scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
-                },
-                // Desktop: the box's own pull (nested-scroll/fling) path is
-                // disabled. With wheel and trackpad input it triggers on incidental
-                // top-edge residuals from normal scrolling. Manual sync is the
-                // desktop trigger (refresh button in the top bar); the box keeps
-                // hosting the indicator and its isRefreshing-driven animation (which
-                // also shows for automatic syncs). Android and iOS keep the native
-                // touch path.
-                enabled = !isDesktop,
-                state = refreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    SyncPullRefreshIndicator(
-                        state = refreshState,
-                        isRefreshing = state.syncOngoing,
-                        topBarHeight = topBarHeight,
-                    )
-                },
-            ) {
+            is TasksResults.Results -> {
+                // Desktop: the PullToRefreshBox is gone entirely, not merely disabled.
+                // Its nested-scroll connection participates in every scroll of the list
+                // even with enabled = false (the connection node stays attached), and the
+                // live-app trace showed wheel events reaching the list while the list's
+                // own measured scroll availability (canScrollForward/Backward) read false
+                // — the box is the prime suspect for corrupting that measurement. The
+                // remaining desktop sync surface is the refresh FAB, which spins while
+                // sync runs. Android and iOS keep the native touch pull-to-refresh.
+                val listContent: @Composable () -> Unit = {
                 TaskList(
                     tasks = results.tasks,
                     filter = state.filter,
@@ -3209,6 +3202,26 @@ private fun TaskListPane(
                     is24Hour = org.tasks.time.is24HourFormat(),
                     highlightedTaskId = pickedTaskId,
                 )
+                }
+                if (isDesktop) {
+                    listContent()
+                } else {
+                    PullToRefreshBox(
+                        isRefreshing = state.syncOngoing,
+                        onRefresh = {
+                            scope.launch { backgroundWork.sync(SyncSource.USER_INITIATED) }
+                        },
+                        state = refreshState,
+                        modifier = Modifier.fillMaxSize(),
+                        indicator = {
+                            SyncPullRefreshIndicator(
+                                state = refreshState,
+                                isRefreshing = state.syncOngoing,
+                                topBarHeight = topBarHeight,
+                            )
+                        },
+                    ) { listContent() }
+                }
             }
         }
 
@@ -3265,12 +3278,25 @@ private fun TaskListPane(
                 },
                 actions = {
                     SmallFloatingActionButton(
-                        onClick = syncNow,
+                        onClick = { if (!state.syncOngoing) syncNow() },
                         modifier = Modifier.padding(end = 8.dp),
                     ) {
+                        // Spin the icon while a sync runs — this replaces the desktop
+                        // pull-to-refresh indicator as the sync progress surface.
+                        val spinTransition = rememberInfiniteTransition(label = "sync-spin")
+                        val spinAngle by spinTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = 360f,
+                            animationSpec = infiniteRepeatable(
+                                tween(1000, easing = LinearEasing),
+                                RepeatMode.Restart,
+                            ),
+                            label = "sync-spin-angle",
+                        )
                         SymbolIcon(
                             TasksIcons.REFRESH,
                             contentDescription = stringResource(Res.string.sync_now),
+                            modifier = if (state.syncOngoing) Modifier.rotate(spinAngle) else Modifier,
                         )
                     }
                     SubtaskFoldMenuButton(
