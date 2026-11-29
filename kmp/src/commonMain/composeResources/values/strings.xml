@@ -118,6 +118,11 @@
     <string name="sort_descending">Descending</string>
     <string name="completed_tasks_at_bottom">Move completed tasks to bottom</string>
     <string name="subtasks">Subtasks</string>
+    <string name="collapse_all">Collapse all</string>
+    <string name="expand_all">Expand all</string>
+    <string name="expand_to_level_1">Expand to level 1</string>
+    <string name="expand_to_level_2">Expand to level 2</string>
+    <string name="expand_to_level_3">Expand to level 3</string>
     <string name="sort_not_available">Not available for tags, filters, or places</string>
     <string name="none">None</string>
     <string name="show_more">Show more</string>

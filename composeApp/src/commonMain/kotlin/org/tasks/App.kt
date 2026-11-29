@@ -195,6 +195,7 @@ import org.tasks.compose.accounts.Platform
 import org.tasks.compose.accounts.requiresPro
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.tasklist.CaldavTaskReorderer
+import org.tasks.compose.tasklist.SubtaskFoldMenuButton
 import org.tasks.compose.split.SplitDragCoordinator
 import org.tasks.compose.split.SplitDivider
 import org.tasks.compose.split.SplitLayout
@@ -3271,6 +3272,11 @@ private fun TaskListPane(
                     )
                 },
                 actions = {
+                    SubtaskFoldMenuButton(
+                        onCollapseAll = viewModel::collapseAllSubtasks,
+                        onExpandAll = viewModel::expandAllSubtasks,
+                        onExpandToLevel = viewModel::expandSubtasksToLevel,
+                    )
                     SettingsMenuButton(
                         showListSettings = showListSettings,
                         showTagSettings = showTagSettings,

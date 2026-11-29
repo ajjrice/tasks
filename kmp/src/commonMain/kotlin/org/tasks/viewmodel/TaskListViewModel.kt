@@ -271,6 +271,30 @@ open class TaskListViewModel(
         }
     }
 
+    // Bulk fold (top-bar control): applies to the rows the current query shows,
+    // using the same query-preference resolution as the list fetch itself, so the
+    // fold matches what is on screen. Collapse-all/expand-all are one-off actions,
+    // not modes — the per-row fold states written here are the same states the
+    // row chevrons write, so subsequent manual folding behaves exactly as before.
+    fun collapseAllSubtasks() = setAllSubtasksCollapsed(collapsed = true)
+
+    fun expandAllSubtasks() = setAllSubtasksCollapsed(collapsed = false)
+
+    private fun setAllSubtasksCollapsed(collapsed: Boolean) {
+        viewModelScope.launch {
+            val filter = queryFilterFor(_state.value)
+            taskSaver.setCollapsed(queryPreferences(filter), filter, collapsed)
+        }
+    }
+
+    /** Expand branches up to one-based [level], folding anything deeper. */
+    fun expandSubtasksToLevel(level: Int) {
+        viewModelScope.launch {
+            val filter = queryFilterFor(_state.value)
+            taskSaver.setCollapsedToLevel(queryPreferences(filter), filter, level)
+        }
+    }
+
     suspend fun markDeleted(tasks: List<Long>): List<Task> =
         taskDeleter.markDeleted(tasks)
 
