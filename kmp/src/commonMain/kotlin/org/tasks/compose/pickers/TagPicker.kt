@@ -128,11 +128,11 @@ private fun PickerBox(
         }
     }
 
-    // Name click = single-select fast path: replace the selection with just this
-    // tag and close the picker immediately.
+    // Name click = fast path: add this tag to the selection (other tags stay;
+    // unchecking stays a checkbox action) and close the picker immediately.
     val onNameClick: (TagData) -> Unit = { tag ->
         viewModel.viewModelScope.launch {
-            viewModel.selectOnly(tag)
+            viewModel.pickAdditional(tag)
             onPickSingle()
         }
     }
