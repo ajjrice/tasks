@@ -664,6 +664,16 @@ fun App(
                 },
             )
             val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+                // Fix for the dead-wheel/dead-drag regression: with maxHorizontalPartitions = 1
+                // (no task open) the strategy returned a null scene, so NavDisplay rendered the
+                // list through its plain fallback. That fallback composed the LazyColumn once with
+                // the pre-data measure and never revalidated it — the wheel handler consulted the
+                // frozen geometry (canScrollForward/Backward both false, stale total) and refused
+                // every event; reorderable row lookups died the same way. Opening any task remounted
+                // the list through the scaffold and "healed" it — matching Alex's discriminator
+                // exactly. Letting the scaffold own the single-pane layout keeps the list in the
+                // same measured path in both states.
+                shouldHandleSinglePaneLayout = true,
                 directive = paneDirective,
                 paneExpansionState = paneExpansionState,
                 paneExpansionDragHandle = { state ->
