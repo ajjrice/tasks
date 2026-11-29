@@ -192,7 +192,6 @@ actual fun platformModule(): Module = module {
             taskCreator = TaskCreator(),
             taskSaver = get(),
             defaultListProvider = get(),
-            appPreferences = get(),
         )
     }
     single<ListManager> { LocalListManager(caldavDao = get(), taskDeleter = get()) }

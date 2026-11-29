@@ -9,7 +9,6 @@ import org.tasks.data.entity.CaldavTask
 import org.tasks.data.entity.Task
 import org.tasks.filters.CaldavFilter
 import org.tasks.googleapis.DefaultListProvider
-import org.tasks.preferences.AppPreferences
 
 class DatabaseApiTaskFactory(
     private val taskDao: TaskDao,
@@ -18,7 +17,6 @@ class DatabaseApiTaskFactory(
     private val taskCreator: TaskCreator,
     private val taskSaver: TaskSaver,
     private val defaultListProvider: DefaultListProvider,
-    private val appPreferences: AppPreferences,
 ) : ApiTaskFactory {
 
     override suspend fun defaultList(): CaldavFilter = defaultListProvider.getDefaultList()
@@ -29,20 +27,26 @@ class DatabaseApiTaskFactory(
         configure: (Task) -> Unit,
     ): Task {
         val task = taskCreator.createBlankTask(title = title).also(configure)
-        val addToTop = appPreferences.addTasksToTop()
+        // API/MCP inserts ALWAYS append to the BOTTOM of the "my order" range,
+        // ignoring the addTasksToTop UI preference (Alex bug report 2026-11-29):
+        // callers batch-create tasks in their intended order, and addToTop=true
+        // assigns order = MIN(existing) - 1 per insert, so each new task floats
+        // above the previous one and the batch lands REVERSED. This matches the
+        // app's own rule for genuinely-new tasks (TaskEditViewModel uses
+        // top = if (isNew) false else addTasksToTop()).
         taskDao.inTransaction {
             taskDao.createNew(task)
             if (list.isGoogleTasks) {
                 googleTaskDao.insertAndShift(
                     task = task,
                     caldavTask = CaldavTask(task = task.id, calendar = list.uuid, remoteId = null),
-                    top = addToTop,
+                    top = false,
                 )
             } else {
                 caldavDao.insert(
                     task = task,
                     caldavTask = CaldavTask(task = task.id, calendar = list.uuid),
-                    addToTop = addToTop,
+                    addToTop = false,
                 )
             }
         }
