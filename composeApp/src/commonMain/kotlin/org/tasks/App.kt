@@ -213,6 +213,7 @@ import org.tasks.compose.split.SplitTransitions
 import org.tasks.compose.split.TaskPaneRole
 import org.tasks.compose.tasklist.RowState
 import org.tasks.compose.tasklist.SyncPullRefreshIndicator
+import org.tasks.extensions.isAndroid
 import org.tasks.extensions.isDesktop
 import org.tasks.compose.tasklist.TaskList
 import org.tasks.compose.tasklist.TaskRow
@@ -3177,14 +3178,15 @@ private fun TaskListPane(
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
             is TasksResults.Results -> {
-                // Desktop: the PullToRefreshBox is gone entirely, not merely disabled.
+                // Desktop AND Android: the PullToRefreshBox is gone entirely, not
+                // merely disabled.
                 // Its nested-scroll connection participates in every scroll of the list
                 // even with enabled = false (the connection node stays attached), and the
                 // live-app trace showed wheel events reaching the list while the list's
                 // own measured scroll availability (canScrollForward/Backward) read false
                 // — the box is the prime suspect for corrupting that measurement. The
-                // remaining desktop sync surface is the refresh FAB, which spins while
-                // sync runs. Android and iOS keep the native touch pull-to-refresh.
+                // remaining sync surface is the top-bar refresh button, which spins while
+                // sync runs. iOS keeps the box's native touch pull-to-refresh.
                 val listContent: @Composable () -> Unit = {
                 TaskList(
                     tasks = results.tasks,
@@ -3230,7 +3232,7 @@ private fun TaskListPane(
                     highlightedTaskId = pickedTaskId,
                 )
                 }
-                if (isDesktop) {
+                if (isDesktop || isAndroid) {
                     listContent()
                 } else {
                     PullToRefreshBox(
