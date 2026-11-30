@@ -36,6 +36,7 @@ import org.tasks.filters.CaldavFilter
 import org.tasks.location.LocationService
 import org.tasks.repeats.anchoredToDueDate
 import org.tasks.repeats.RecurrenceUtils.newRecur
+import org.tasks.service.CompletionResult
 import org.tasks.service.TaskCompleter
 import org.tasks.service.TaskDeleter
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
@@ -92,7 +93,9 @@ class ApiWriter(
         }
         values.instant(Tasks.COMPLETED_AT)?.takeIf { it > 0 }?.let { completedAt ->
             taskDao.fetch(task.id)?.let {
-                taskCompleter.setComplete(it, completed = true, includeChildren = true, completedAt = completedAt)
+                refuseIfBlocked(
+                    taskCompleter.setComplete(it, completed = true, includeChildren = true, completedAt = completedAt)
+                )
             }
         }
         return task.id
@@ -151,7 +154,9 @@ class ApiWriter(
             val completed = completedAt > 0
             if (completed != original.isCompleted) {
                 taskDao.fetch(id)?.let {
-                    taskCompleter.setComplete(it, completed, includeChildren = true, completedAt = completedAt)
+                    refuseIfBlocked(
+                        taskCompleter.setComplete(it, completed, includeChildren = true, completedAt = completedAt)
+                    )
                 }
             }
         }
@@ -163,6 +168,14 @@ class ApiWriter(
         requireWritable(listFor(id))
         taskDeleter.markDeleted(listOf(id))
         return 1
+    }
+
+    private fun refuseIfBlocked(result: CompletionResult) {
+        if (result is CompletionResult.BlockedBySubtasks) {
+            throw IllegalArgumentException(
+                "Task ${result.taskId} is blocked by its incomplete subtasks ${result.openChildren}"
+            )
+        }
     }
 
     private fun applyTaskValues(task: Task, original: Task, values: ApiValues) {

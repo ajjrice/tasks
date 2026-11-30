@@ -13,7 +13,6 @@ import org.tasks.filters.CaldavFilter
 import org.tasks.filters.Filter
 import org.tasks.preferences.AppPreferences
 import org.tasks.service.TaskDeleter
-
 class TaskMover(
     private val taskDao: TaskDao,
     private val caldavDao: CaldavDao,
@@ -85,6 +84,7 @@ class TaskMover(
             roots.forEach { root ->
                 caldavDao.getTask(root)?.let { caldavDao.update(it.id, parentRemoteId) }
             }
+            appendToSequenceEnd(roots, newParent)
             return
         }
         if (selectedList.isGoogleTasks) {
@@ -103,6 +103,26 @@ class TaskMover(
         }
         taskDao.getChildren(roots).takeIf { it.isNotEmpty() }?.let {
             taskDao.setParent(newParent, it)
+        }
+        appendToSequenceEnd(roots, newParent)
+    }
+
+    /**
+     * A `sequential` parent always receives re-parented tasks at the end of its
+     * child sequence (spec O8); Google Tasks nesting already appends via
+     * getBottom, so this only concerns CalDAV orders.
+     */
+    private suspend fun appendToSequenceEnd(roots: List<Long>, newParent: Long) {
+        if (newParent == 0L) {
+            return
+        }
+        if (taskDao.fetch(newParent)?.projectRules?.hasRule(ProjectRules.SEQUENTIAL) != true) {
+            return
+        }
+        roots.forEach { root ->
+            val calendar = caldavDao.getTask(root)?.calendar ?: return@forEach
+            val bottom = (caldavDao.findLastTask(calendar, newParent) ?: 0L) + 1
+            taskDao.setOrder(root, bottom)
         }
     }
 

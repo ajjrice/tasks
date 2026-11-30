@@ -164,6 +164,8 @@ internal object TaskListQueryRecursive {
                 sort_group,
                 children,
                 uncompleted_children,
+                ${TaskListQuery.DIRECT_INCOMPLETE_CHILDREN_SQL} AS direct_incomplete_children,
+                ${TaskListQuery.BLOCKED_BY_SEQUENCE_SQL} AS blocked_by_sequence,
                 primary_sort,
                 secondary_sort,
                 parent_complete

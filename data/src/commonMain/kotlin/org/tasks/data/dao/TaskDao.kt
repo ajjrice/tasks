@@ -162,6 +162,10 @@ FROM (
 
     suspend fun getChildren(id: Long): List<Long> = getChildren(listOf(id))
 
+    /** Direct (not transitive) incomplete children; blockers for the `children` project rule. */
+    @Query("SELECT _id FROM tasks WHERE parent = :id AND completed = 0 AND deleted = 0")
+    abstract suspend fun getIncompleteChildrenIds(id: Long): List<Long>
+
     @Query("""
 WITH RECURSIVE recursive_tasks (task) AS (
     SELECT _id

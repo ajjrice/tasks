@@ -26,7 +26,9 @@ internal object TaskListQueryNonRecursive {
     private val FIELDS =
         TaskListQuery.FIELDS.plus(listOf(
             TAGS,
-            field("tasks.completed > 0").`as`("parent_complete")
+            field("tasks.completed > 0").`as`("parent_complete"),
+            field(TaskListQuery.DIRECT_INCOMPLETE_CHILDREN_SQL).`as`("direct_incomplete_children"),
+            field(TaskListQuery.BLOCKED_BY_SEQUENCE_SQL).`as`("blocked_by_sequence")
         )).toTypedArray()
 
     fun getNonRecursiveQuery(filter: Filter, preferences: QueryPreferences, limit: Int? = null): String {

@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import kotlin.jvm.JvmStatic
 import org.tasks.data.TaskListQueryNonRecursive.getNonRecursiveQuery
 import org.tasks.data.TaskListQueryRecursive.getRecursiveQuery
+import org.tasks.data.dao.APPLE_EPOCH
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavCalendar
 import org.tasks.data.entity.CaldavTask
@@ -36,6 +37,44 @@ object TaskListQuery {
             field("${CaldavAccount.ACCOUNT_TYPE}").`as`("accountType"),
             field("geofences.*"),
             field("places.*"))
+
+    /**
+     * Direct incomplete children, counted only for rows carrying the `children`
+     * (dependent-project) rule. The instr() guard keeps the scalar subquery off
+     * every ordinary row; TaskContainer.isBlocked re-checks the exact token.
+     */
+    val DIRECT_INCOMPLETE_CHILDREN_SQL = """
+        (CASE WHEN instr(tasks.projectRules, 'children') > 0 THEN
+            (SELECT COUNT(*) FROM tasks AS direct_children
+             WHERE direct_children.parent = tasks._id
+               AND direct_children.completed = 0
+               AND direct_children.deleted = 0)
+         ELSE 0 END)
+    """.trimIndent()
+
+    /**
+     * `sequential` gating of the children: in a sequential project only the first
+     * incomplete child (my-order) is live; every later open sibling is blocked
+     * until the ones ahead of it complete. The EXISTS probe asks whether any
+     * incomplete sibling sorts strictly ahead of this row under ORDER_BY_MANUAL
+     * (id tie-break for equal orders).
+     */
+    val BLOCKED_BY_SEQUENCE_SQL = """
+        (CASE WHEN tasks.completed = 0 AND tasks.parent > 0
+              AND EXISTS (SELECT 1 FROM tasks AS seq_parent
+                          WHERE seq_parent._id = tasks.parent
+                            AND instr(seq_parent.projectRules, 'sequential') > 0)
+              AND EXISTS (SELECT 1 FROM tasks AS earlier_sibling
+                          WHERE earlier_sibling.parent = tasks.parent
+                            AND earlier_sibling.completed = 0
+                            AND earlier_sibling.deleted = 0
+                            AND (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - $APPLE_EPOCH) / 1000)
+                                 < IFNULL(tasks.`order`, (tasks.created - $APPLE_EPOCH) / 1000)
+                                 OR (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - $APPLE_EPOCH) / 1000)
+                                     = IFNULL(tasks.`order`, (tasks.created - $APPLE_EPOCH) / 1000)
+                                     AND earlier_sibling._id < tasks._id)))
+         THEN 1 ELSE 0 END)
+    """.trimIndent()
 
     @JvmStatic
     fun getQuery(

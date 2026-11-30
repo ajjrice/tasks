@@ -17,6 +17,18 @@ data class TaskContainer(
     @ColumnInfo(name = "tags") val tagsString: String? = null,
     val children: Int = 0,
     @ColumnInfo(name = "uncompleted_children") val uncompletedChildren: Int = 0,
+    /**
+     * Direct children with `completed = 0`, counted only when the row carries the `children`
+     * (dependent) rule — see [ProjectRules]. Always 0 otherwise, so the subquery cost is paid
+     * only for project rows.
+     */
+    @ColumnInfo(name = "direct_incomplete_children") val directIncompleteChildren: Int = 0,
+    /**
+     * True for an incomplete child of a `sequential` parent that is not yet the
+     * first open child in my-order — a later sibling waits (dimmed) until every
+     * child ahead of it completes.
+     */
+    @ColumnInfo(name = "blocked_by_sequence") val blockedBySequence: Boolean = false,
     @ColumnInfo(name = "sort_group") val sortGroup: Long? = null,
     @ColumnInfo(name = "primary_sort") val primarySort: Long = 0,
     @ColumnInfo(name = "secondary_sort") val secondarySort: Long = 0,
@@ -78,6 +90,17 @@ data class TaskContainer(
     fun hasParent(): Boolean = parent > 0
 
     fun hasChildren(): Boolean = children > 0
+
+    /**
+     * The `children` rule gates this task's completion on its direct subtasks: while any of
+     * them is incomplete the task is blocked (shown dimmed, cannot be completed — see
+     * TaskCompleter). Direct children only; grandchildren never block (spec O1/O15).
+     * The `sequential` rule gates the other side: a child waiting behind an open earlier
+     * sibling in a sequential project (spec childBlocked).
+     */
+    val isBlocked: Boolean
+        get() = blockedBySequence ||
+                (task.projectRules.hasRule(ProjectRules.CHILDREN) && directIncompleteChildren > 0)
 
     val chipCount: Int
         get() = if (isCompleted) children else uncompletedChildren
