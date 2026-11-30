@@ -680,6 +680,143 @@ class McpProtocolTest : McpGraphTestCase() {
         }
     }
 
+    @Test
+    fun projectRulesRoundTripThroughCreateAndUpdate() = withClient(AccessMode.ReadWrite) { client ->
+        val created = client.body(
+            "create_tasks",
+            buildJsonObject {
+                put(
+                    "tasks",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("title", "Project")
+                                put("project_rules", buildJsonObject { put("sequential", true); put("dependent", true) })
+                            },
+                        )
+                    ),
+                )
+            },
+        )
+        val row = created.getValue("tasks").jsonArray.single().jsonObject
+        val rules = row.getValue("project_rules").jsonObject
+        assertTrue(rules.getValue("sequential").jsonPrimitive.boolean)
+        assertTrue(rules.getValue("dependent").jsonPrimitive.boolean)
+        val id = row.getValue("id").jsonPrimitive.long
+
+        client.body(
+            "update_tasks",
+            buildJsonObject {
+                put(
+                    "updates",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("task_id", id)
+                                put("project_rules", buildJsonObject { put("sequential", false); put("dependent", false) })
+                            },
+                        )
+                    ),
+                )
+            },
+        )
+
+        val readBack = client.rows("list_tasks", "tasks", "title").single()
+        assertTrue("cleared rules disappear", readBack["project_rules"] == null || readBack["project_rules"] is JsonNull)
+    }
+
+    @Test
+    fun blockedMarksEverythingQueuedBehindASequentialGate() = withClient(AccessMode.ReadWrite) { client ->
+        val project = client.body(
+            "create_tasks",
+            buildJsonObject {
+                put(
+                    "tasks",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("title", "project")
+                                put("project_rules", buildJsonObject { put("sequential", true) })
+                            },
+                        )
+                    ),
+                )
+            },
+        ).getValue("tasks").jsonArray.single().jsonObject
+        val projectId = project.getValue("id").jsonPrimitive.long
+
+        val children = client.body(
+            "create_tasks",
+            buildJsonObject {
+                put(
+                    "tasks",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject { put("title", "c1"); put("parent_id", projectId) },
+                            buildJsonObject { put("title", "c2"); put("parent_id", projectId) },
+                        )
+                    ),
+                )
+            },
+        ).getValue("tasks").jsonArray.map { it.jsonObject }
+        val c2 = children[1]
+
+        client.body(
+            "create_tasks",
+            buildJsonObject {
+                put(
+                    "tasks",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject { put("title", "sub"); put("parent_id", c2.getValue("id").jsonPrimitive.long) },
+                        )
+                    ),
+                )
+            },
+        )
+
+        val byTitle = client.rows("list_tasks", "tasks", "title", "blocked")
+            .associate { it.getValue("title").jsonPrimitive.content to (it["blocked"]?.jsonPrimitive?.boolean == true) }
+        assertEquals(
+            mapOf("project" to false, "c1" to false, "c2" to true, "sub" to true),
+            byTitle.filterKeys { it in setOf("project", "c1", "c2", "sub") },
+        )
+
+        // And the guard agrees with the flag: completing the gated task is a
+        // clean tool error naming the reason.
+        val refusal = client.callRaw(
+            "complete_tasks",
+            buildJsonObject { put("task_ids", JsonArray(listOf(JsonPrimitive(c2.getValue("id").jsonPrimitive.long)))) },
+        )
+        assertEquals(true, refusal.isError)
+        val text = refusal.content.filterIsInstance<TextContent>().first().text
+        assertTrue("refusal explains the queue: $text", text.contains("sequential"))
+    }
+
+    @Test
+    fun anUnknownProjectRuleFlagIsRefused() = withClient(AccessMode.ReadWrite) { client ->
+        val refusal = client.callRaw(
+            "create_tasks",
+            buildJsonObject {
+                put(
+                    "tasks",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("title", "typo")
+                                put("project_rules", buildJsonObject { put("seqential", true) })
+                            },
+                        )
+                    ),
+                )
+            },
+        )
+        assertEquals(true, refusal.isError)
+        assertTrue(
+            refusal.content.filterIsInstance<TextContent>().first().text.contains("project_rules.seqential"),
+        )
+    }
+
     private suspend fun Client.call(tool: String, vararg fields: String) = callTool(
         CallToolRequest(
             CallToolRequestParams(

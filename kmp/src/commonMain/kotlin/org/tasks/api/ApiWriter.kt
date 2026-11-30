@@ -11,6 +11,7 @@ import org.tasks.api.TasksContract.Tasks
 import org.tasks.caldav.metadata.TagMetadataEditor
 import org.tasks.caldav.toLikeString
 import org.tasks.compose.pickers.startDateFollowingDue
+import org.tasks.data.ProjectRules
 import org.tasks.data.TaskSaver
 import org.tasks.data.applicableTo
 import org.tasks.data.createDueDate
@@ -212,6 +213,11 @@ class ApiWriter(
             task.dueDate = currentTimeMillis().startOfDay()
         }
         values.number(Tasks.PARENT_ID)?.let { task.parent = it }
+        values.text(Tasks.PROJECT_RULES)?.let { raw ->
+            // Re-canonicalise the token set (drops blanks/duplicates, fixes order);
+            // unknown tokens pass through verbatim, matching the CalDAV layer.
+            task.projectRules = ProjectRules.format(ProjectRules.parse(raw))
+        }
     }
 
     private suspend fun dropOrphanedReminders(task: Task, original: Task) {

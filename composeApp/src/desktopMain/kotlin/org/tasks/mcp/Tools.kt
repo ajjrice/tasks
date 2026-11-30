@@ -50,6 +50,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.tasks.data.ProjectRules
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -1319,9 +1320,13 @@ private fun JsonObject.rejectUnknown(properties: JsonObject, path: String = "") 
         )
     }
     properties.forEach { (key, spec) ->
-        val nested = spec.jsonObject["items"]?.jsonObject?.get("properties")?.jsonObject ?: return@forEach
-        (this[key] as? JsonArray)?.forEachIndexed { index, element ->
-            (element as? JsonObject)?.rejectUnknown(nested, "$key[$index].")
+        spec.jsonObject["items"]?.jsonObject?.get("properties")?.jsonObject?.let { nested ->
+            (this[key] as? JsonArray)?.forEachIndexed { index, element ->
+                (element as? JsonObject)?.rejectUnknown(nested, "$key[$index].")
+            }
+        }
+        if ((spec.jsonObject["type"] as? JsonPrimitive)?.contentOrNull == "object") {
+            (this[key] as? JsonObject)?.rejectUnknown(spec.jsonObject["properties"]!!.jsonObject, "$key.")
         }
     }
 }
@@ -1371,6 +1376,7 @@ private fun SchemaBuilder.newTaskFields() = apply {
     integer("parent_id", "Make this a subtask of that task. The parent must already exist - it cannot name a task created earlier in this same call, and an id that does not exist yet refuses the whole batch. To build a task and its subtasks, create the parent, then send the children in a second call with its id.")
     integer("list_id", "Which list. Defaults to the user's default list.")
     integer("place_id", "File the task at a saved place (no reminder implied).")
+    projectRulesField("Set the project rules the task carries once it is a project with subtasks.")
 }
 
 private fun SchemaBuilder.taskPatchFields() = apply {
@@ -1386,6 +1392,19 @@ private fun SchemaBuilder.taskPatchFields() = apply {
     integer("parent_id", "Re-parent the task. 0 makes it top-level.")
     integer("list_id", "Move the task (and its subtasks) to another list.")
     integer("place_id", "File the task at a place. 0 removes the place and its reminders.")
+    projectRulesField("Replace the project rules. Sending the object with both flags false clears them.")
+}
+
+private fun SchemaBuilder.projectRulesField(when_: String) = nestedObject(
+    "project_rules",
+    "Project rules of this task, once it is a project with subtasks. $when_ " +
+        "sequential: its children must be done one at a time, in list order - only the " +
+        "first incomplete child is actionable, and the rest (and their subtrees) report " +
+        "blocked: true. dependent: the project cannot be completed while any direct " +
+        "subtask is incomplete. Both flags together give a strict step-by-step checklist.",
+) {
+    boolean("sequential", "Children run one at a time, in list order.")
+    boolean("dependent", "The project waits for all its direct subtasks.")
 }
 
 private fun JsonObject.toTaskWrite(): TaskWrite = TaskWrite(
@@ -1401,6 +1420,14 @@ private fun JsonObject.toTaskWrite(): TaskWrite = TaskWrite(
     parentId = long("parent_id"),
     listId = long("list_id"),
     placeId = long("place_id"),
+    projectRules = object_("project_rules")?.let { rules ->
+        ProjectRules.format(
+            buildSet {
+                if (rules.boolean("sequential") == true) add(ProjectRules.SEQUENTIAL)
+                if (rules.boolean("dependent") == true) add(ProjectRules.CHILDREN)
+            }
+        )
+    },
 )
 
 private fun JsonObject.toTaskUpdate(): TaskUpdate =
@@ -1483,6 +1510,8 @@ private inline fun <R, reified T> ApiPage<R>.toResult(
 
 private fun JsonObject.element(name: String): JsonElement? =
     this[name]?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+
+private fun JsonObject.object_(name: String): JsonObject? = this[name] as? JsonObject
 
 internal fun JsonObject.string(name: String): String? =
     element(name)?.jsonPrimitive?.contentOrNull

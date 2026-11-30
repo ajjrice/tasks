@@ -111,6 +111,11 @@ class SchemaBuilder {
         }
     }
 
+    fun nestedObject(name: String, description: String, item: SchemaBuilder.() -> Unit) = apply {
+        val nested = SchemaBuilder().apply(item)
+        properties[name] = JsonObject(nested.buildObjectSchema() + ("description" to JsonPrimitive(description)))
+    }
+
     fun buildObjectSchema(): JsonObject = buildJsonObject {
         put("type", "object")
         put("properties", JsonObject(properties))

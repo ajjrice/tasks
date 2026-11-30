@@ -8,6 +8,7 @@ import org.tasks.api.TasksContract.Places
 import org.tasks.api.TasksContract.Tags
 import org.tasks.api.TasksContract.TaskTags
 import org.tasks.api.TasksContract.Tasks
+import org.tasks.data.BLOCKED_TREE_PROBE_SQL
 import org.tasks.data.NO_ORDER
 import org.tasks.data.entity.Alarm
 import org.tasks.data.entity.CaldavAccount
@@ -204,6 +205,13 @@ private const val TASK_UNCOMPLETED_CHILD_COUNT =
     "(SELECT COUNT(*) FROM tasks children WHERE children.parent = tasks._id" +
             " AND children.deleted = 0 AND children.completed = 0)"
 
+/**
+ * Per-row sequence-block flag for the API projection. Shares the closure with
+ * the task-list grey-out and the completion guard (BLOCKED_TREE_PROBE_SQL), so
+ * what the user sees greyed is exactly what an agent may not complete.
+ */
+private fun blockedTaskSql() = "EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id)"
+
 private const val GEOFENCE_PLACE_ID =
     "(SELECT places.place_id FROM places WHERE places.uid = geofences.place)"
 
@@ -265,7 +273,8 @@ internal object ApiTables {
             tasks.remoteId, tasks.title, tasks.notes, tasks.importance, tasks.dueDate,
             tasks.hideUntil, tasks.completed, tasks.created, tasks.modified, tasks.recurrence,
             tasks.repeat_from, tasks.parent, $TASK_LIST_ID, $TASK_TAG_IDS, $TASK_PLACE_ID,
-            $TASK_CHILD_COUNT, $TASK_UNCOMPLETED_CHILD_COUNT, $TASK_LIST_ACCESS
+            $TASK_CHILD_COUNT, $TASK_UNCOMPLETED_CHILD_COUNT, $TASK_LIST_ACCESS,
+            tasks.projectRules, ${blockedTaskSql()}
         """.trimIndent(),
         from = "tasks",
         baseWhere = "tasks.deleted = 0",
@@ -294,6 +303,8 @@ internal object ApiTables {
                 s.intOrZero(16),
                 s.intOrZero(17),
                 bool(!s.isNull(18) && s.getInt(18) == CaldavCalendar.ACCESS_READ_ONLY),
+                s.text(19) ?: "",
+                bool(s.intOrZero(20) != 0),
             )
         },
     )
