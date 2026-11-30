@@ -58,6 +58,12 @@ internal fun QueryPreferences.showingEveryCompletedTask(): QueryPreferences =
         override var showCompletedSubtasks: Boolean
             get() = true
             set(_) {}
+
+        // A completed task carrying the `children` rule with incomplete children projects as
+        // blocked; the clear-completed sweep must still see those rows.
+        override var showBlocked: Boolean
+            get() = true
+            set(_) {}
     }
 
 internal suspend fun TaskDao.completedTasksToClear(

@@ -34,6 +34,7 @@
     <string name="today_lowercase">today</string>
     <string name="add_task">Add task</string>
     <string name="show_unstarted">Show unstarted</string>
+    <string name="show_blocked">Show blocked</string>
     <string name="show_completed">Show completed</string>
     <string name="show_completed_subtasks">Show completed subtasks</string>
     <string name="wear_install_app">Install on phone</string>
@@ -127,7 +128,6 @@
     <string name="none">None</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
-    <string name="blocked">Blocked</string>
     <string name="blocked_by_subtasks">Blocked by unfinished tasks</string>
     <string name="project_rule_sequential_title">Sequential subtasks</string>
     <string name="project_rule_sequential_summary">Only the first unfinished subtask is active; later ones stay dimmed until their turn</string>

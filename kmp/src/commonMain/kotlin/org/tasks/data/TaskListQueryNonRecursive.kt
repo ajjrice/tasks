@@ -33,10 +33,21 @@ internal object TaskListQueryNonRecursive {
 
     fun getNonRecursiveQuery(filter: Filter, preferences: QueryPreferences, limit: Int? = null): String {
         val joinedQuery = JOINS + if (filter is AstridOrderingFilter) filter.getSqlQuery() else filter.sql!!
+        // "Show blocked" off: prepend the blocked condition to the filter's WHERE clause.
+        // Filter SQL is QueryTemplate output — the outer WHERE is the first one; subquery
+        // WHEREs only follow within its conjunctions.
+        val scopedQuery = if (preferences.showBlocked) {
+            joinedQuery
+        } else {
+            joinedQuery.replaceFirst(
+                Regex("(?i)\\bWHERE\\b"),
+                "WHERE NOT ${TaskListQuery.BLOCKED_CONDITION_SQL} AND",
+            )
+        }
         val sortMode = preferences.sortMode
         val groupMode = preferences.groupMode
         val sortGroup = field(SortHelper.getSortGroup(groupMode) ?: "NULL").`as`("sortGroup")
-        val query = SortHelper.adjustQueryForFlagsAndSort(preferences, joinedQuery, sortMode)
+        val query = SortHelper.adjustQueryForFlagsAndSort(preferences, scopedQuery, sortMode)
         val completeAtBottom = if (preferences.completedTasksAtBottom) "parent_complete ASC," else ""
         val completionSort = if (preferences.completedTasksAtBottom) {
                 "tasks.completed DESC,"

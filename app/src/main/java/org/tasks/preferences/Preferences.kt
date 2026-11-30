@@ -597,6 +597,11 @@ class Preferences @JvmOverloads constructor(
         get() = getBoolean(R.string.p_show_completed_subtasks, true)
         set(value) { setBoolean(R.string.p_show_completed_subtasks, value) }
 
+    // Blocked-task visibility is controlled from the KMP sort sheet; the legacy
+    // Android sort settings have no row for it yet, so the Android preferences
+    // always show blocked rows (the grey-out still applies).
+    override var showBlocked: Boolean = true
+
     override var alwaysDisplayFullDate: Boolean
         get() = getBoolean(R.string.p_always_display_full_date, false)
         set(value) { setBoolean(R.string.p_always_display_full_date, value)}

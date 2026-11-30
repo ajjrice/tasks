@@ -98,6 +98,57 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
         assertFalse(state.isNew)
     }
 
+    @Test
+    fun existingTaskLoadsUnblocked() = runTest(testDispatcher) {
+        initializeExisting()
+        assertFalse(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun sequenceBlockedTaskOpensDimmed() = runTest(testDispatcher) {
+        sequenceBlocked = true
+        initializeExisting()
+        assertTrue(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun dependentProjectWithIncompleteChildrenOpensDimmed() = runTest(testDispatcher) {
+        whenever(taskDao.fetch(42)).thenReturn(
+            Task(id = 42, title = "Project", projectRules = "children")
+        )
+        whenever(caldavDao.getTask(42)).thenReturn(null)
+        incompleteChildren = listOf(43)
+        buildViewModel(taskId = 42)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun dependentProjectWithoutIncompleteChildrenIsNotDimmed() = runTest(testDispatcher) {
+        whenever(taskDao.fetch(42)).thenReturn(
+            Task(id = 42, title = "Project", projectRules = "children")
+        )
+        whenever(caldavDao.getTask(42)).thenReturn(null)
+        incompleteChildren = emptyList()
+        buildViewModel(taskId = 42)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun togglingTheChildrenRuleRecomputesDimming() = runTest(testDispatcher) {
+        initializeExisting()
+        assertFalse(viewModel.state.value.isBlocked)
+        incompleteChildren = listOf(43)
+        viewModel.setProjectRules("children")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isBlocked)
+        incompleteChildren = emptyList()
+        viewModel.setProjectRules("")
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isBlocked)
+    }
+
     // endregion
 
     private fun TestScope.initializeNewWith(listId: Long? = null, tagUuid: String? = null) {

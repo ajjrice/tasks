@@ -162,8 +162,14 @@ abstract class TaskEditViewModelFixture {
             onBlocking { fetch(any<String>()) } doSuspendableAnswer { invocation ->
                 createdRows.values.firstOrNull { it.remoteId == invocation.arguments[0] }
             }
+            onBlocking { isSequenceBlocked(any()) } doSuspendableAnswer { sequenceBlocked }
+            onBlocking { getIncompleteChildrenIds(any()) } doSuspendableAnswer { incompleteChildren }
         }
     }
+
+    /** Backs the blocked-probe stubs; tests flip these to drive State.isBlocked. */
+    protected var sequenceBlocked: Boolean = false
+    protected var incompleteChildren: List<Long> = emptyList()
 
     protected fun buildViewModel(
         taskId: Long = 0L,

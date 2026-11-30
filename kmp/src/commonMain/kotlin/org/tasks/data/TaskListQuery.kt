@@ -60,6 +60,21 @@ object TaskListQuery {
     val BLOCKED_BY_SEQUENCE_SQL =
         "(CASE WHEN EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id) THEN 1 ELSE 0 END)"
 
+    /**
+     * Full per-row blocked predicate: sequence-blocked (shared closure with the
+     * completion guard), or the `children` (dependent-project) rule with
+     * incomplete direct children. Same definition as the projected scalars above
+     * and TaskContainer.isBlocked — used by the "show blocked = off" filter to
+     * omit blocked rows from the list.
+     */
+    val BLOCKED_CONDITION_SQL =
+        "(EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id)" +
+            " OR (instr(tasks.projectRules, 'children') > 0" +
+            "     AND (SELECT COUNT(*) FROM tasks AS blocked_children" +
+            "          WHERE blocked_children.parent = tasks._id" +
+            "            AND blocked_children.completed = 0" +
+            "            AND blocked_children.deleted = 0) > 0))"
+
     @JvmStatic
     fun getQuery(
         preferences: QueryPreferences,

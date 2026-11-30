@@ -272,6 +272,8 @@ class WidgetPreferences(
     override var showCompletedSubtasks: Boolean
         get() = getBoolean(R.string.p_widget_show_completed_subtasks, true)
         set(value) { setBoolean(R.string.p_widget_show_completed_subtasks, value) }
+    // Widgets predate the blocked-visibility toggle; always show blocked rows.
+    override var showBlocked: Boolean = true
     override val alwaysDisplayFullDate: Boolean
         get() = preferences.alwaysDisplayFullDate
     override var completedTasksAtBottom: Boolean

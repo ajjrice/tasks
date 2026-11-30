@@ -553,6 +553,7 @@ fun TaskEditScreen(
                             title = state.task.title.orEmpty(),
                             onTitleChange = viewModel::setTitle,
                             focusRequester = titleFocusRequester,
+                            dimmed = state.isBlocked,
                         )
                         sectionOrder.forEach { section ->
                             Spacer(modifier = Modifier.height(16.dp))
@@ -912,9 +913,12 @@ private fun TitleField(
     onTitleChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    dimmed: Boolean = false,
 ) {
     val titleStyle = MaterialTheme.typography.headlineSmall.copy(
-        color = MaterialTheme.colorScheme.onSurface,
+        // Blocked tasks read grey in the list; match it here so the editor reflects the
+        // same verdict the completion guard applies (TaskRow's outline colour).
+        color = if (dimmed) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.01).sp,
     )

@@ -48,6 +48,8 @@ import org.tasks.compose.pickers.withTimeMarkerOr
 import org.tasks.data.TaskContainer
 import org.tasks.data.TaskCreator
 import org.tasks.data.applicableTo
+import org.tasks.data.ProjectRules
+import org.tasks.data.hasRule
 import org.tasks.data.PendingTask
 import org.tasks.data.SubtaskNode
 import org.tasks.data.SubtaskRow
@@ -193,6 +195,12 @@ class TaskEditViewModel(
         val subtasksChanged: Boolean = false,
         val focusSubtask: String? = null,
         val isDraft: Boolean = false,
+        /**
+         * True when the project rules grey this task out in the list (sequence-blocked, or
+         * a dependent project with incomplete children). The edit pane dims its title to
+         * match, so the editor never looks actionable while the completion guard refuses.
+         */
+        val isBlocked: Boolean = false,
         /**
          * True between the row for a new task being created and the save that follows it
          * succeeding. It forces the next save even when nothing has changed since: the row exists,
@@ -370,6 +378,7 @@ class TaskEditViewModel(
                     return@launch
                 }
                 watchTask(loaded.task.id)
+                refreshBlocked()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -413,6 +422,9 @@ class TaskEditViewModel(
                 }
                 val rows = fetchSubtasks(id, isGoogleTasks) ?: return@mapLatest
                 subtaskTrees.merge(treeKey.value, id, rows)
+                // Children coming and going (or completing) changes whether this task's
+                // `children` rule blocks it.
+                refreshBlocked()
             }
             .launchIn(viewModelScope)
     }
@@ -899,6 +911,7 @@ class TaskEditViewModel(
 
     private suspend fun mergeDbUpdate(dbTask: Task) {
         val shouldClose = pendingSaves.withLock(lockKey) { applyDbUpdate(dbTask) }
+        refreshBlocked()
         if (shouldClose) {
             _closeEvents.emit(Unit)
         }
@@ -962,6 +975,25 @@ class TaskEditViewModel(
 
     fun setProjectRules(projectRules: String) {
         _state.update { it.copy(task = it.task.copy(projectRules = projectRules)) }
+        viewModelScope.launch { refreshBlocked() }
+    }
+
+    /**
+     * Recomputes [State.isBlocked] from the row's rules and the children table. Mirrors
+     * TaskContainer.isBlocked: sequence-blocked via the shared tree probe (identical to the
+     * list grey-out and the completion guard), or the `children` rule with incomplete
+     * direct children.
+     */
+    private suspend fun refreshBlocked() {
+        val task = _state.value.task
+        if (task.id <= 0) {
+            _state.update { if (it.isBlocked) it.copy(isBlocked = false) else it }
+            return
+        }
+        val blocked = taskDao.isSequenceBlocked(task.id) ||
+                (task.projectRules.hasRule(ProjectRules.CHILDREN) &&
+                        taskDao.getIncompleteChildrenIds(task.id).isNotEmpty())
+        _state.update { if (it.isBlocked != blocked) it.copy(isBlocked = blocked) else it }
     }
 
     private fun onDueDateChanged() {

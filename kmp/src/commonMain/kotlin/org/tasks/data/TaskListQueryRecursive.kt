@@ -64,6 +64,14 @@ internal object TaskListQueryRecursive {
         } else {
             "AND NOT r.subtask_complete"
         }
+        // "Show blocked" off: drop blocked rows from the output. Applied at the
+        // outermost join, not the recursive base, so a hidden blocked parent
+        // keeps its (unblocked) children walkable and visible.
+        val hideBlocked = if (preferences.showBlocked) {
+            ""
+        } else {
+            "AND NOT ${TaskListQuery.BLOCKED_CONDITION_SQL}"
+        }
         val folded = if (showCollapsed) "0" else "recursive_tasks.collapsed > 0"
         val completionSort = if (completedAtBottom) {
             "(CASE WHEN tasks.completed > 0 THEN ${SortHelper.orderSelectForSortTypeRecursive(completedMode, false)} ELSE 0 END)"
@@ -175,6 +183,7 @@ internal object TaskListQueryRecursive {
                     AND indent = max_indent
                     AND hidden = 0
                     $hideCompletedSubtasks
+                    $hideBlocked
                 LEFT JOIN descendants ON descendants.parent = tasks._id
                 LEFT JOIN tags ON tags.task = tasks._id
                 ${TaskListQuery.JOINS}

@@ -67,7 +67,6 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.dueDateOverdue
 import org.tasks.time.startOfDay
 import tasks.kmp.generated.resources.Res
-import tasks.kmp.generated.resources.blocked
 import tasks.kmp.generated.resources.show_less
 import tasks.kmp.generated.resources.show_more
 
@@ -291,9 +290,6 @@ internal fun TaskRow(
             val showStartDate = task.task.isHidden
                     && startDate != task.dueDate
                     && startDate != task.dueDate.startOfDay()
-            // O2: a blocked row shows its start-date chip when it has one; otherwise a
-            // muted "Blocked" hint occupies the same chip slot.
-            val showBlockedHint = task.isBlocked && !showStartDate
             val showList = task.indent == 0
                     && filter !is CaldavFilter
                     && chipDataProvider.getCaldavList(task.caldav) != null
@@ -309,7 +305,6 @@ internal fun TaskRow(
                 ?.sortedBy { it.title }
                 ?: emptyList()
             val hasChips = (showStartDate && style.startDateChips)
-                    || showBlockedHint
                     || (showPlace && style.placeChips)
                     || (showList && style.listChips)
                     || (tags.isNotEmpty() && style.tagChips)
@@ -323,14 +318,6 @@ internal fun TaskRow(
                             timeOnly = false,
                             chipColor = chipColor(0, isDark),
                             dateFormatter = dateFormatter,
-                        )
-                    }
-                    if (showBlockedHint) {
-                        Text(
-                            text = stringResource(Res.string.blocked),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(end = 8.dp),
                         )
                     }
                     if (showPlace && style.placeChips) {
