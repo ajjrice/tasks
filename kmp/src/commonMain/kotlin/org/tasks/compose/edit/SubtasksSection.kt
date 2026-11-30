@@ -348,7 +348,10 @@ private fun SubtaskRowContent(
         val titleStyle = MaterialTheme.typography.bodyLarge.copy(
             color = when {
                 doomed -> MaterialTheme.colorScheme.onErrorContainer
-                completed || node.task.isHidden -> MaterialTheme.colorScheme.outline
+                // Blocked reads grey in the task list; mirror it here (TaskEditViewModel dims
+                // the opened task's own title the same way). Source: SubtaskNode.blocked,
+                // the query's TaskContainer.isBlocked verdict, kept in sync on every merge.
+                completed || node.blocked || node.task.isHidden -> MaterialTheme.colorScheme.outline
                 else -> MaterialTheme.colorScheme.onSurface
             },
             textDecoration = if (completed || doomed) {

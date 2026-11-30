@@ -29,6 +29,10 @@ data class SubtaskNode(
     val task: Task,
     val stagedCompleted: Boolean? = null,
     val stagedTitle: String? = null,
+    // Sequence/children-rule verdict from the query (TaskContainer.isBlocked), refreshed on
+    // every merge. Drives the edit-pane grey-out so the subtask list matches the row colour
+    // in the task list; never part of sameStagingAs (it is server state, never a staged edit).
+    val blocked: Boolean = false,
     val deleted: Boolean = false,
     val moved: Boolean = false,
     val pending: PendingTask? = null,
