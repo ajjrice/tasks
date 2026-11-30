@@ -91,6 +91,8 @@ data class Task @OptIn(ExperimentalSerializationApi::class) constructor(
     var readOnly: Boolean = false,
     @ColumnInfo(name = "status", defaultValue = "0")
     var status: Int = Status.NEEDS_ACTION,
+    @ColumnInfo(name = "projectRules", defaultValue = "")
+    var projectRules: String = "",
     @Ignore
     @Transient
     private var transitoryData: @CommonRawValue HashMap<String, Any>? = null,
@@ -190,6 +192,7 @@ data class Task @OptIn(ExperimentalSerializationApi::class) constructor(
                 && isCollapsed == original.isCollapsed
                 && order == original.order
                 && status == original.status
+                && projectRules == original.projectRules
     }
 
     fun microsoftUpToDate(original: Task?): Boolean {

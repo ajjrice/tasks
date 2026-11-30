@@ -323,6 +323,7 @@ class iCalendar(
 
         private const val APPLE_SORT_ORDER = "X-APPLE-SORT-ORDER"
         private const val OC_HIDESUBTASKS = "X-OC-HIDESUBTASKS"
+        private const val TASKS_PROJECT_RULES = "X-TASKS-PROJECT-RULES"
         private const val MOZ_SNOOZE_TIME = "X-MOZ-SNOOZE-TIME"
         private const val MOZ_LASTACK = "X-MOZ-LASTACK"
         private const val HIDE_SUBTASKS = "1"
@@ -424,6 +425,12 @@ class iCalendar(
                 setUnknownProperty(OC_HIDESUBTASKS, HIDE_SUBTASKS.takeIf { collapsed })
             }
 
+        var VTodo.projectRules: String?
+            get() = unknownProperty(TASKS_PROJECT_RULES)?.takeUnless { it.isBlank() }
+            set(value) {
+                setUnknownProperty(TASKS_PROJECT_RULES, value?.takeUnless { it.isBlank() })
+            }
+
         var VTodo.lastAck: Long?
             get() = unknownProperty(MOZ_LASTACK)?.let { parseICalDateTime(it) }
             set(value) {
@@ -506,6 +513,7 @@ class iCalendar(
             parent = caldavTask.remoteParent?.takeIf { it.isNotBlank() }
             order = task.order
             collapsed = task.isCollapsed
+            projectRules = task.projectRules.takeUnless { it.isBlank() }
         }
 
         val List<VAlarm>.filtered: List<VAlarm>

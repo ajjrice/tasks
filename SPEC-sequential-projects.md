@@ -126,9 +126,12 @@ X-TASKS-PROJECT-RULES: sequential;task:7f3c2a10-…      // kind 3, future
 
 ### Local column
 
-- `tasks.project_rules TEXT NOT NULL DEFAULT ''` — the token list verbatim
+- `tasks.projectRules TEXT NOT NULL DEFAULT ''` — the token list verbatim
   (canonical form: `sequential;children`, sorted by a fixed token order so
-  equality checks are trivial). One column ⇔ one property, 1:1 representation;
+  equality checks are trivial). Column name is **`projectRules`** (camelCase)
+  to match the newest Room3 columns in this file (`status`,
+  `reminderDismissed`); the migration is `MIGRATION_99_100` (DB 99 → 100).
+  One column ⇔ one property, 1:1 representation;
   no dual-boolean invariant to police.
 - SQLDelight migration up/down; `Task` entity gains `projectRules: String`
   (empty = none); the *parsed* set lives in the predicate layer

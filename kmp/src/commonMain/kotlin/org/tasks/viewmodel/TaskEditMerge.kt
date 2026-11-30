@@ -39,6 +39,7 @@ internal fun TaskEditViewModel.State.mergedWith(dbTask: Task): TaskEditViewModel
         order = merge(current.order, original.order, dbTask.order),
         readOnly = merge(current.readOnly, original.readOnly, dbTask.readOnly),
         status = merge(current.status, original.status, dbTask.status),
+        projectRules = merge(current.projectRules, original.projectRules, dbTask.projectRules),
         modificationDate = dbTask.modificationDate,
         reminderLast = dbTask.reminderLast,
         reminderDismissed = dbTask.reminderDismissed,

@@ -196,6 +196,18 @@ class CommonMigrationsTest {
         }
     }
 
+    @Test
+    fun addsProjectRulesColumnDefaultingToEmpty() {
+        migrate(99, 100, CommonMigrations.MIGRATION_99_100) {
+            insertTask(100)
+        }.use { db ->
+            db.prepare("SELECT `projectRules` FROM `tasks` WHERE `_id` = 100").use {
+                assertTrue(it.step())
+                assertEquals("", it.getText(0))
+            }
+        }
+    }
+
     private fun SQLiteConnection.insertTask(id: Long, modified: Long = 0) {
         execSQL(
             "INSERT INTO `tasks` (`_id`, `importance`, `dueDate`, `hideUntil`, `created`, `modified`, `completed`, `deleted`, `estimatedSeconds`, `elapsedSeconds`, `timerStart`, `notificationFlags`, `lastNotified`, `collapsed`, `parent`) " +

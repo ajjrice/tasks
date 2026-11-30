@@ -5,6 +5,7 @@ import org.tasks.caldav.iCalendar.Companion.matchesDue
 import org.tasks.caldav.iCalendar.Companion.matchesStart
 import org.tasks.caldav.iCalendar.Companion.order
 import org.tasks.caldav.iCalendar.Companion.parent
+import org.tasks.caldav.iCalendar.Companion.projectRules
 import org.tasks.caldav.iCalendar.Companion.toDueMillis
 import org.tasks.caldav.iCalendar.Companion.toStartMillis
 import org.tasks.data.entity.CaldavTask
@@ -38,6 +39,7 @@ fun org.tasks.data.entity.Task.applyRemote(
     applyStart(remote, local)
     applyCollapsed(remote, local)
     applyOrder(remote, local)
+    applyProjectRules(remote, local)
     applyStatus(remote, local, wasCompleted)
     return this
 }
@@ -170,6 +172,12 @@ private fun org.tasks.data.entity.Task.applyCollapsed(remote: VTodo, local: VTod
 private fun org.tasks.data.entity.Task.applyOrder(remote: VTodo, local: VTodo?) {
     if (local == null || local.order == order) {
         order = remote.order
+    }
+}
+
+private fun org.tasks.data.entity.Task.applyProjectRules(remote: VTodo, local: VTodo?) {
+    if (local == null || local.projectRules == projectRules) {
+        projectRules = remote.projectRules.orEmpty()
     }
 }
 

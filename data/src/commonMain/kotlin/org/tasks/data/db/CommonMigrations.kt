@@ -139,6 +139,12 @@ object CommonMigrations {
         }
     }
 
+    val MIGRATION_99_100 = object : Migration(99, 100) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `tasks` ADD COLUMN `projectRules` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     val all: Array<Migration> = arrayOf(
         MIGRATION_92_93,
         MIGRATION_94_95,
@@ -146,5 +152,6 @@ object CommonMigrations {
         MIGRATION_96_97,
         MIGRATION_97_98,
         MIGRATION_98_99,
+        MIGRATION_99_100,
     )
 }

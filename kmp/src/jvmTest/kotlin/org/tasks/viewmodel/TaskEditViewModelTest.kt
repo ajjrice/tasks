@@ -64,7 +64,7 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
         "title", "priority", "dueDate", "hideUntil", "completionDate", "deletionDate", "notes",
         "estimatedSeconds", "elapsedSeconds", "timerStart", "ringFlags", "recurrence", "repeatFrom",
         "calendarURI", "isCollapsed", "parent", "order", "readOnly", "modificationDate", "reminderLast",
-        "reminderDismissed", "status",
+        "reminderDismissed", "status", "projectRules",
     )
     private val notMergedFields = setOf(
         "id", "creationDate", "remoteId", "transitoryData",
@@ -1216,6 +1216,7 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
             order = 1100L,
             readOnly = true,
             status = Task.Status.IN_PROCESS,
+            projectRules = "sequential;children",
         )
 
         val unexercised = (mergedFields - "deletionDate").filter {
