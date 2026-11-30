@@ -243,3 +243,17 @@ no schema change. The only real new work is `<id>` resolution across lists
 (O13) and surfacing it in the UI. When kind 3 becomes serious, also consider
 whether edges should be *stored* (a relation table) for performance at scale —
 but that's a kind-3 decision, not a v5 one.
+
+## Implementation status (2026-11-30)
+
+- [x] Step 1 storage + CalDAV property (`2077cb3ae0`)
+- [x] Step 2 predicate layer: query scalars + `TaskContainer.isBlocked` (`ce9aa0c225`)
+- [x] Step 3 completion guard + sequential reorder/append enforcement (`ce9aa0c225`)
+- [x] Step 4 UI: grey-out, Blocked hint chip, edit-pane rule switches, refusal snackbar (`77d2b3da1f`)
+- [ ] Step 5: MCP structured representation (O14), blocked filter criteria, demo build
+
+Adaptation note: `isBlocked` lives on `TaskContainer` (row scalars from the
+list query), not on `Task` — the entity has no child counts; the completion
+guard checks blockers via `TaskDao.getIncompleteChildrenIds` at completion
+time. SQL uses a cheap `instr(projectRules, …)` substring guard; all Kotlin
+decisions use exact-token `ProjectRules.parse`.
