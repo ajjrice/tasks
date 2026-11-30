@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
@@ -343,6 +344,16 @@ open class TaskListViewModel(
                     invalidate()
                 }
             }
+            .launchIn(viewModelScope)
+
+        // Date display flags change the formatting of already-formatted headers;
+        // re-run the query so the prefetched header strings are rebuilt.
+        combine(
+            org.tasks.kmp.org.tasks.time.DateFormatPreferences.timeBlindLabels,
+            org.tasks.kmp.org.tasks.time.DateFormatPreferences.alwaysDisplayFullDate,
+        ) { timeBlind, fullDate -> timeBlind to fullDate }
+            .distinctUntilChanged()
+            .onEach { invalidate() }
             .launchIn(viewModelScope)
 
         _state

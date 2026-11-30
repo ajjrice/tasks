@@ -223,6 +223,10 @@
     <string name="escape_key_saves_task">Escape key saves task</string>
     <string name="escape_key_saves_task_summary">What pressing Escape does when the editor is open: on, save the task; off, discard unsaved changes, asking for confirmation first. The back arrow always saves.</string>
     <string name="date_and_time">Date and time</string>
+    <string name="always_display_full_date">Always display full date</string>
+    <string name="always_display_full_date_summary">Show absolute dates instead of today, tomorrow, and weekday names</string>
+    <string name="time_blind_labels">Time-blind date labels</string>
+    <string name="time_blind_labels_summary">Show how far each date is from now, e.g. Tomorrow (+1d), 14:30 (-2h), (-45d)</string>
     <string name="navigation_drawer">Navigation drawer</string>
     <string name="reset_order">Reset sort order</string>
     <string name="customize_drawer">Customize drawer</string>

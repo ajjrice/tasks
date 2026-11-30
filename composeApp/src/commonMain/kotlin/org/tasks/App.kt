@@ -146,7 +146,9 @@ import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -257,6 +259,7 @@ import org.tasks.compose.settings.ListSettingsScreen
 import org.tasks.compose.settings.TagSettingsScreen
 import org.tasks.compose.settings.LocalAccountSettingsDetail
 import org.tasks.compose.settings.LocalAccountSettingsPane
+import org.tasks.compose.settings.DateAndTimeDetail
 import org.tasks.compose.settings.LookAndFeelDetail
 import org.tasks.compose.settings.MainSettingsScreen
 import org.tasks.compose.settings.ManageSubscriptionSheetContent
@@ -376,6 +379,17 @@ fun App(
         }
     }
     val tasksPreferences = koinInject<TasksPreferences>()
+    // Mirror the date/time display flags into the global DateFormatPreferences so the
+    // DateFormatter (and every surface formatting through it) reflects toggles live,
+    // including the initial value at startup.
+    LaunchedEffect(tasksPreferences) {
+        tasksPreferences.flow(TasksPreferences.alwaysDisplayFullDate, false)
+            .onEach { org.tasks.kmp.org.tasks.time.DateFormatPreferences.alwaysDisplayFullDate.value = it }
+            .launchIn(this)
+        tasksPreferences.flow(TasksPreferences.timeBlindLabels, false)
+            .onEach { org.tasks.kmp.org.tasks.time.DateFormatPreferences.timeBlindLabels.value = it }
+            .launchIn(this)
+    }
     val baseTheme by remember { tasksPreferences.flow(TasksPreferences.theme, BaseTheme.DEFAULT) }
         .collectAsState(initial = BaseTheme.DEFAULT)
     val storedColor by remember { tasksPreferences.flow(TasksPreferences.themeColor, BLUE_500) }
@@ -4312,6 +4326,13 @@ private fun SettingsScreen(
                     }
                     is org.tasks.compose.settings.SettingsDestination.EditScreenCustomize -> {
                         org.tasks.compose.settings.EditScreenCustomizationDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.DateAndTime -> {
+                        DateAndTimeDetail(
                             onNavigateBack = {
                                 scope.launch { navigator.navigateBack() }
                             },

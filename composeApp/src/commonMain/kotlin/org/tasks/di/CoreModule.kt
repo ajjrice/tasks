@@ -365,11 +365,16 @@ val coreModule: Module = module {
             override suspend fun datePickerPreferences() = DatePickerPreferences(
                 datePickerInputMode = tasksPreferences.get(TasksPreferences.datePickerInputMode, false),
                 timePickerInputMode = tasksPreferences.get(TasksPreferences.timePickerInputMode, false),
+                alwaysDisplayFullDate = tasksPreferences.get(TasksPreferences.alwaysDisplayFullDate, false),
             )
             override suspend fun setDatePickerInputMode(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.datePickerInputMode, value)
             override suspend fun setTimePickerInputMode(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.timePickerInputMode, value)
+            override suspend fun setAlwaysDisplayFullDate(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.alwaysDisplayFullDate, value)
+            override suspend fun setTimeBlindLabels(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.timeBlindLabels, value)
         }
     }
     factory<CalendarHelper> { object : CalendarHelper {} }
