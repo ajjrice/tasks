@@ -1,6 +1,7 @@
 package org.tasks.data.dao
 
 import androidx.room3.Dao
+import org.tasks.data.BLOCKED_TREE_PROBE_SQL
 import androidx.room3.Insert
 import androidx.room3.Query
 import androidx.room3.RawQuery
@@ -165,6 +166,14 @@ FROM (
     /** Direct (not transitive) incomplete children; blockers for the `children` project rule. */
     @Query("SELECT _id FROM tasks WHERE parent = :id AND completed = 0 AND deleted = 0")
     abstract suspend fun getIncompleteChildrenIds(id: Long): List<Long>
+
+    /**
+     * True when the task is sequence-blocked: a later incomplete child within a
+     * `sequential` project, or an incomplete descendant of one. Same closure as
+     * the list grey-out (BLOCKED_TREE_PROBE_SQL), so the guard and the UI agree.
+     */
+    @Query("SELECT EXISTS (" + BLOCKED_TREE_PROBE_SQL + " :taskId)")
+    abstract suspend fun isSequenceBlocked(taskId: Long): Boolean
 
     @Query("""
 WITH RECURSIVE recursive_tasks (task) AS (

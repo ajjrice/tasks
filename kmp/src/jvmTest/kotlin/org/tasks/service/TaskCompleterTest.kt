@@ -174,6 +174,42 @@ class TaskCompleterTest : DatabaseTest() {
     }
 
     @Test
+    fun aLaterChildOfASequentialProjectRefusesOutOfTurnCompletion() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        newTask("leader", parent = project.id)
+        val later = newTask("later", parent = project.id)
+
+        val result = completer.setComplete(later, true)
+
+        assertEquals(CompletionResult.BlockedBySequence(later.id), result)
+        assertEquals(0L, completionOf(later))
+    }
+
+    @Test
+    fun aDescendantBehindASequentialGateRefusesCompletion() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        val leader = newTask("leader", parent = project.id)
+        val gated = newTask("gated", parent = project.id)
+        val sub = newTask("sub", parent = gated.id)
+
+        assertEquals(CompletionResult.BlockedBySequence(sub.id), completer.setComplete(sub, true))
+
+        // Once the gate opens, the subtree works again.
+        assertEquals(CompletionResult.Applied, completer.setComplete(leader, true, includeChildren = false))
+        assertEquals(CompletionResult.Applied, completer.setComplete(sub, true, includeChildren = false))
+    }
+
+    @Test
+    fun theLeaderOfASequentialProjectCompletesFreely() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        val leader = newTask("leader", parent = project.id)
+        newTask("later", parent = project.id)
+
+        assertEquals(CompletionResult.Applied, completer.setComplete(leader, true))
+        assertTrue(completionOf(leader) > 0)
+    }
+
+    @Test
     fun unCompletingADependentProjectIsAlwaysAllowed() = runBlocking {
         val project = newTask("project", projectRules = "children", completedAt = EARLIER)
         newTask("open", parent = project.id)

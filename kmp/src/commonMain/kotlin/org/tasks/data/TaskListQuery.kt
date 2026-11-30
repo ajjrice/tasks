@@ -53,28 +53,12 @@ object TaskListQuery {
     """.trimIndent()
 
     /**
-     * `sequential` gating of the children: in a sequential project only the first
-     * incomplete child (my-order) is live; every later open sibling is blocked
-     * until the ones ahead of it complete. The EXISTS probe asks whether any
-     * incomplete sibling sorts strictly ahead of this row under ORDER_BY_MANUAL
-     * (id tie-break for equal orders).
+     * Sequence-block flag per row; see BLOCKED_TREE_PROBE_SQL (data module)
+     * for the closure semantics — a blocked row is greyed like an unstarted
+     * task, and the same probe gates completion attempts (TaskCompleter).
      */
-    val BLOCKED_BY_SEQUENCE_SQL = """
-        (CASE WHEN tasks.completed = 0 AND tasks.parent > 0
-              AND EXISTS (SELECT 1 FROM tasks AS seq_parent
-                          WHERE seq_parent._id = tasks.parent
-                            AND instr(seq_parent.projectRules, 'sequential') > 0)
-              AND EXISTS (SELECT 1 FROM tasks AS earlier_sibling
-                          WHERE earlier_sibling.parent = tasks.parent
-                            AND earlier_sibling.completed = 0
-                            AND earlier_sibling.deleted = 0
-                            AND (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - $APPLE_EPOCH) / 1000)
-                                 < IFNULL(tasks.`order`, (tasks.created - $APPLE_EPOCH) / 1000)
-                                 OR (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - $APPLE_EPOCH) / 1000)
-                                     = IFNULL(tasks.`order`, (tasks.created - $APPLE_EPOCH) / 1000)
-                                     AND earlier_sibling._id < tasks._id)))
-         THEN 1 ELSE 0 END)
-    """.trimIndent()
+    val BLOCKED_BY_SEQUENCE_SQL =
+        "(CASE WHEN EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id) THEN 1 ELSE 0 END)"
 
     @JvmStatic
     fun getQuery(

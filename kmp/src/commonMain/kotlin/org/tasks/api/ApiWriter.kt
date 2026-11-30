@@ -176,6 +176,11 @@ class ApiWriter(
                 "Task ${result.taskId} is blocked by its incomplete subtasks ${result.openChildren}"
             )
         }
+        if (result is CompletionResult.BlockedBySequence) {
+            throw IllegalArgumentException(
+                "Task ${result.taskId} is queued behind an incomplete task in a sequential project"
+            )
+        }
     }
 
     private fun applyTaskValues(task: Task, original: Task, values: ApiValues) {

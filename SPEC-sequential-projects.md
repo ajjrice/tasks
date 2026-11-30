@@ -257,3 +257,27 @@ list query), not on `Task` — the entity has no child counts; the completion
 guard checks blockers via `TaskDao.getIncompleteChildrenIds` at completion
 time. SQL uses a cheap `instr(projectRules, …)` substring guard; all Kotlin
 decisions use exact-token `ProjectRules.parse`.
+
+## Amendment v9 (2026-11-30): blocked propagates down the tree
+
+Found in bench use: with 1132 `A/ Inferencing Server` sequential, child 1133
+blocked by an earlier sibling, its child `P/ ROMED8-2T motherboard is bought`
+was NOT blocked — yet it is un-doable work. Blocked-ness is therefore
+transitive downward:
+
+  blocked(X) = sequence-blocked(X)                       (direct: later open
+             ∨ (X incomplete ∧ non-deleted                sibling ahead under
+             ∧ parent is blocked)                         ORDER_BY_MANUAL)
+
+- The closure is ONE shared SQL fragment (data module,
+  `BLOCKED_TREE_PROBE_SQL`) used as a per-row list scalar AND the single-task
+  completion-guard probe (`TaskDao.isSequenceBlocked`) — the grey-out and the
+  guard can never disagree. Per-row recursive EXISTS probe; fine at personal
+  DB scale.
+- The `children` (dependent-project) block NEVER propagates down: it exists to
+  gate the project's own completion; its direct children are precisely the
+  live work. Propagating it would grey the entire project — deadlock.
+- Completion guard refuses `BlockedBySequence` for gated tasks and their
+  descendants (UI snackbar, API IllegalArgumentException — same surfaces as
+  the children-rule refusal; string generalized to "Blocked by unfinished
+  tasks").

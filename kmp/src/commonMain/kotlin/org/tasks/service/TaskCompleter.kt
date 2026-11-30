@@ -27,6 +27,13 @@ private const val TAG = "TaskCompleter"
 sealed interface CompletionResult {
     data object Applied : CompletionResult
     data class BlockedBySubtasks(val taskId: Long, val openChildren: List<Long>) : CompletionResult
+
+    /**
+     * The task is queued behind an incomplete earlier sibling in a `sequential`
+     * project (or hangs below a task that is) — the same closure that greys the
+     * row out in the list.
+     */
+    data class BlockedBySequence(val taskId: Long) : CompletionResult
 }
 
 class TaskCompleter(
@@ -66,6 +73,11 @@ class TaskCompleter(
                 refusals.report()
                 return CompletionResult.BlockedBySubtasks(item.id, blockers)
             }
+        }
+        if (completed && taskDao.isSequenceBlocked(item.id)) {
+            Logger.d(TAG) { "Completion of ${item.id} refused: queued behind an incomplete task in a sequential project" }
+            refusals.report()
+            return CompletionResult.BlockedBySequence(item.id)
         }
         val completionDate = if (completed) completedAt.takeIf { it > 0 } ?: currentTimeMillis() else 0L
         ArrayList<Task?>()

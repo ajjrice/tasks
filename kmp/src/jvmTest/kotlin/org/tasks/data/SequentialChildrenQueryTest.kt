@@ -134,4 +134,55 @@ class SequentialChildrenQueryTest : DatabaseTest() {
 
         assertBothPaths(mapOf("solo" to false))
     }
+
+    @Test
+    fun descendantsOfABlockedSiblingAreBlockedToo() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        val leader = newTask("c1", parent = project.id, order = 1)
+        val gated = newTask("c2", parent = project.id, order = 2)
+        val sub = newTask("sub", parent = gated.id, order = 1)
+        val deep = newTask("deep", parent = sub.id, order = 1)
+        val leaderSub = newTask("leader-sub", parent = leader.id, order = 1)
+
+        // The whole subtree behind a gate waits; the leader's own subtree works.
+        assertBothPaths(
+            mapOf(
+                "project" to false,
+                "c1" to false,
+                "c2" to true,
+                "sub" to true,
+                "deep" to true,
+                "leader-sub" to false,
+            )
+        )
+    }
+
+    @Test
+    fun aCompletedTaskTransmitsNoBlockToItsDescendants() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        newTask("c1", parent = project.id, order = 1)
+        val gated = newTask("c2", parent = project.id, order = 2, completed = true)
+        newTask("sub", parent = gated.id, order = 1)
+
+        // With the gate itself closed, nothing behind it is blocked - the
+        // closure only walks incomplete, live rows.
+        assertBothPaths(mapOf("project" to false, "c1" to false, "c2" to false, "sub" to false))
+    }
+
+    @Test
+    fun theChildrenRuleNeverGreysTheProjectOwnChildren() = runBlocking {
+        val project = newTask("project", projectRules = "children")
+        val child = newTask("child", parent = project.id)
+        newTask("grandchild", parent = child.id)
+
+        // The project is blocked by its open child, but that block must not
+        // cascade down - the open child is exactly what to do next.
+        assertBothPaths(
+            mapOf(
+                "project" to true,
+                "child" to false,
+                "grandchild" to false,
+            )
+        )
+    }
 }
