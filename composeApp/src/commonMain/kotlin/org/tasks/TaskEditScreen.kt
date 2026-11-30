@@ -63,6 +63,7 @@ import org.tasks.compose.edit.MarkdownEditField
 import org.tasks.compose.edit.ParentBreadcrumb
 import org.tasks.compose.edit.PrioritySection
 import org.tasks.compose.edit.RecurrencePickerDialog
+import org.tasks.compose.edit.ProjectRulesRow
 import org.tasks.compose.edit.RepeatRow
 import org.tasks.compose.edit.StartDateRow
 import org.tasks.compose.edit.SubtasksSection
@@ -585,7 +586,7 @@ fun TaskEditScreen(
                                 iconTint = listTint,
                             )
                         }
-                        EditScreenSection.START_DATE ->
+                        EditScreenSection.START_DATE -> {
                         StartDateRow(
                             startDate = state.task.hideUntil,
                             selectedDay = state.startDay,
@@ -601,6 +602,12 @@ fun TaskEditScreen(
                                 showStartDatePicker = true
                             },
                         )
+                        // Project rules live with the scheduling attributes (spec O6)
+                        ProjectRulesRow(
+                            projectRules = state.task.projectRules,
+                            onProjectRulesChanged = viewModel::setProjectRules,
+                        )
+                        }
                         EditScreenSection.DUE_DATE ->
                         DueDateRow(
                             dueDate = state.task.dueDate,

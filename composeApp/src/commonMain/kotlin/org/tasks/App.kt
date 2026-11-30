@@ -337,6 +337,7 @@ import org.tasks.viewmodel.SortSettingsViewModel
 import org.tasks.viewmodel.TaskEditViewModel
 import org.tasks.viewmodel.TaskListViewModel
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.blocked_by_subtasks
 import tasks.kmp.generated.resources.sync_now
 import tasks.kmp.generated.resources.no_task_selected
 import tasks.kmp.generated.resources.add_account
@@ -422,6 +423,7 @@ fun App(
             val configuration = koinInject<PlatformConfiguration>()
             val reporting = koinInject<Reporting>()
             val pendingSaves = koinInject<PendingTaskSaves>()
+            val completionRefusals = koinInject<org.tasks.service.CompletionRefusals>()
             val subtaskTrees = koinInject<SubtaskTreeRegistry>()
             val hasAccount by appViewModel.hasAccount.collectAsState()
             val subscriptionProvider = koinInject<SubscriptionProvider>()
@@ -2101,6 +2103,17 @@ fun App(
                     pendingSaves.saveFailures.first { it > 0 }
                     saveErrorSnackbar.showSnackbar(saveErrorMessage)
                     pendingSaves.acknowledgeSaveFailure()
+                }
+            }
+            // A dependent project refusing completion while subtasks are open is a
+            // no-op write; the refusal must still be visible (spec: refusal surfaces a
+            // short explanation). Same sticky-host pattern as save failures above.
+            val blockedMessage = stringResource(Res.string.blocked_by_subtasks)
+            LaunchedEffect(Unit) {
+                while (true) {
+                    completionRefusals.pending.first { it > 0 }
+                    saveErrorSnackbar.showSnackbar(blockedMessage)
+                    completionRefusals.acknowledge()
                 }
             }
             // Bottom-aligned, like every other snackbar in the app. Toaster centres its own host in

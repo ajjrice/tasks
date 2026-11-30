@@ -960,6 +960,10 @@ class TaskEditViewModel(
         _state.update { it.copy(task = it.task.copy(repeatFrom = repeatFrom)) }
     }
 
+    fun setProjectRules(projectRules: String) {
+        _state.update { it.copy(task = it.task.copy(projectRules = projectRules)) }
+    }
+
     private fun onDueDateChanged() {
         val state = _state.value
         val recurrence = state.task.recurrence?.takeIf { it.isNotBlank() } ?: return

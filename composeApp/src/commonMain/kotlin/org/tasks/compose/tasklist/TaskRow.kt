@@ -67,6 +67,7 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.dueDateOverdue
 import org.tasks.time.startOfDay
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.blocked
 import tasks.kmp.generated.resources.show_less
 import tasks.kmp.generated.resources.show_more
 
@@ -193,7 +194,7 @@ internal fun TaskRow(
                     // No custom error background anymore: a doomed row is a disabled item, so
                     // match the M3 disabled content colour.
                     doomed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    task.isCompleted || task.task.isHidden ->
+                    task.isCompleted || task.task.isHidden || task.isBlocked ->
                         MaterialTheme.colorScheme.outline
                     else -> MaterialTheme.colorScheme.onSurface
                 }
@@ -225,7 +226,7 @@ internal fun TaskRow(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = style.detailFontSizeSp.sp,
                         ),
-                        color = if (isOverdue) MaterialTheme.colorScheme.error
+                        color = if (isOverdue && !task.isBlocked) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.padding(start = 8.dp),
@@ -250,7 +251,7 @@ internal fun TaskRow(
                 val lines = content.lines()
                 val hasMore = lines.size > 2
                 val mdColors = markdownColor(
-                    text = if (task.task.isHidden) {
+                    text = if (task.task.isHidden || task.isBlocked) {
                         MaterialTheme.colorScheme.outline
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -290,6 +291,9 @@ internal fun TaskRow(
             val showStartDate = task.task.isHidden
                     && startDate != task.dueDate
                     && startDate != task.dueDate.startOfDay()
+            // O2: a blocked row shows its start-date chip when it has one; otherwise a
+            // muted "Blocked" hint occupies the same chip slot.
+            val showBlockedHint = task.isBlocked && !showStartDate
             val showList = task.indent == 0
                     && filter !is CaldavFilter
                     && chipDataProvider.getCaldavList(task.caldav) != null
@@ -305,6 +309,7 @@ internal fun TaskRow(
                 ?.sortedBy { it.title }
                 ?: emptyList()
             val hasChips = (showStartDate && style.startDateChips)
+                    || showBlockedHint
                     || (showPlace && style.placeChips)
                     || (showList && style.listChips)
                     || (tags.isNotEmpty() && style.tagChips)
@@ -318,6 +323,14 @@ internal fun TaskRow(
                             timeOnly = false,
                             chipColor = chipColor(0, isDark),
                             dateFormatter = dateFormatter,
+                        )
+                    }
+                    if (showBlockedHint) {
+                        Text(
+                            text = stringResource(Res.string.blocked),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(end = 8.dp),
                         )
                     }
                     if (showPlace && style.placeChips) {

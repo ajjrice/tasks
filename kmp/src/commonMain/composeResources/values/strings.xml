@@ -127,6 +127,12 @@
     <string name="none">None</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
+    <string name="blocked">Blocked</string>
+    <string name="blocked_by_subtasks">Blocked by its unfinished subtasks</string>
+    <string name="project_rule_sequential_title">Sequential subtasks</string>
+    <string name="project_rule_sequential_summary">Only the first unfinished subtask is active; later ones stay dimmed until their turn</string>
+    <string name="project_rule_children_title">Wait for subtasks</string>
+    <string name="project_rule_children_summary">This task cannot be completed while any direct subtask is open</string>
     <string name="display_name">Display name</string>
     <string name="upgrade_to_pro_card_description">Unlock Tasks.org Cloud sync, Friends &amp; Family Sharing, and Email-to-Task</string>
     <string name="supporter">Tasks.org Supporter</string>

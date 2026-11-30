@@ -134,6 +134,7 @@ val coreModule: Module = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single { UpgradeState() }
     single { PendingTaskSaves(get()) }
+    single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }
     single { org.tasks.selection.SelectedTaskStore() }
     single { Json { ignoreUnknownKeys = true } }
@@ -430,7 +431,7 @@ val coreModule: Module = module {
     factory { AlarmCalculator(Random()) }
     factoryOf(::AlarmService)
     factory { RepeatTaskHelper(get(), get(), get()) }
-    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factoryOf(::TimerPlugin)
     factoryOf(::TaskDeleter)
     factoryOf(::TaskSaver)
