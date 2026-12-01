@@ -579,7 +579,9 @@ fun TaskEditScreen(
                             dimmed = state.isBlocked,
                         )
                         sectionOrder.forEach { section ->
-                            Spacer(modifier = Modifier.height(16.dp))
+                            // Gap between section cards follows the row-spacing
+                            // slider (default 16 = the historic fixed gap).
+                            Spacer(modifier = Modifier.height(editRowStyle.rowSpacing))
                             when (section) {
                                 EditScreenSection.LIST -> if (state.isDraft) {
                             TaskEditCard {
