@@ -77,7 +77,7 @@ import org.tasks.compose.pickers.DueDatePickerSheet
 import org.tasks.compose.pickers.StartDatePickerSheet
 import org.tasks.compose.pickers.alarmFromSelection
 import org.tasks.compose.pickers.alarmToSelection
-import org.tasks.compose.pickers.deferSelection
+import org.tasks.compose.pickers.deferSelectionFor
 import org.tasks.compose.pickers.dueDateFromSelection
 import org.tasks.compose.pickers.dueDateToSelection
 import org.tasks.time.is24HourFormat
@@ -605,10 +605,17 @@ fun TaskEditScreen(
                                 showStartDatePicker = true
                             },
                         )
-                        // One-tap deferral: hide-until = now + duration, no due
-                        // date and no clock-time entry required.
+                        // One-tap deferral: hide-until = now + duration. For
+                        // due-anchored starts the day relation is kept and only
+                        // the time-of-day moves to now + duration, so every
+                        // future recurrence starts at due + that time.
                         DeferRow(onSelect = { minutes ->
-                            val (day, time) = deferSelection(currentTimeMillis(), minutes)
+                            val (day, time) = deferSelectionFor(
+                                currentTimeMillis(),
+                                minutes,
+                                state.startDay,
+                                state.task.dueDate,
+                            )
                             viewModel.setStartDate(day, time)
                         })
                         // Project rules live with the scheduling attributes (spec O6)

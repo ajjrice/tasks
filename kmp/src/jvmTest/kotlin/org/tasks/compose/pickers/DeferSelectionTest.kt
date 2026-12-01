@@ -8,14 +8,16 @@ import org.junit.Test
 import org.tasks.data.entity.Task
 import org.tasks.time.DateTimeUtils2
 import org.tasks.time.millisOfDay
+import org.tasks.time.minusDays
 import org.tasks.time.plusDays
 import org.tasks.time.startOfDay
-import org.tasks.time.startOfMinute
+import org.tasks.time.withMillisOfDay
 import java.util.TimeZone
 
 /**
  * Defer shortcuts resolve to hide-until = minute(now + duration), independent
- * of any due date, with a time marker so the exact minute survives.
+ * of any due date, with a time marker so the exact minute survives. Due-anchored
+ * starts keep their day relation and only re-time to now + duration.
  */
 class DeferSelectionTest {
 
@@ -31,6 +33,11 @@ class DeferSelectionTest {
     fun tearDown() {
         TimeZone.setDefault(savedZone)
     }
+
+    private val today get() = FIXED_DAY.startOfDay()
+    private val dueTodayAtNoon get() = today.withMillisOfDay(12 * 60 * 60 * 1000)
+    private val ninePm get() = today + 21 * 60 * 60 * 1000L
+    private val nineFifteenPmMs get() = 21 * 60 * 60_000 + 15 * 60_000 + 1_000
 
     private fun resolvedMinutes(now: Long, minutes: Int): Long {
         val (day, time) = deferSelection(now, minutes)
@@ -67,9 +74,9 @@ class DeferSelectionTest {
 
     @Test
     fun deferAcrossMidnightLandsOnTheNextDay() {
-        val late = FIXED_DAY.startOfDay() + 23 * 60 * 60 * 1000 + 50 * 60_000L
+        val late = today + 23 * 60 * 60 * 1000 + 50 * 60_000L
         val (day, time) = deferSelection(late, 30)
-        assertEquals(FIXED_DAY.startOfDay().plusDays(1), day)
+        assertEquals(today.plusDays(1), day)
         assertEquals(20 * 60_000 + 1_000, time)
         val resolved = resolveStartDate(StartDate.Absolute(day), time, dueDate = 0)
         assertEquals(day + 20 * 60_000L + 1_000L, resolved)
@@ -88,6 +95,62 @@ class DeferSelectionTest {
     @Test
     fun durationsCoverFifteenMinutesToEightHours() {
         assertEquals(listOf(15, 30, 60, 120, 240, 480), DEFER_DURATIONS_MIN)
+    }
+
+    @Test
+    fun dueAnchoredStartKeepsItsDayRelationAndTakesTheNewTime() {
+        // Due today, start = due date, now 9pm, defer 15m -> still "due date",
+        // time 21:15. Recurrence shifts hideUntil with the due date, so every
+        // future occurrence starts at due + 21:15.
+        val (day, time) = deferSelectionFor(ninePm, 15, DUE_DATE, dueTodayAtNoon)
+        assertEquals(DUE_DATE, day)
+        assertEquals(nineFifteenPmMs, time)
+        assertEquals(
+            today + nineFifteenPmMs,
+            resolveStartDate(StartDate.DueDate, time, dueTodayAtNoon),
+        )
+    }
+
+    @Test
+    fun dayBeforeDueStartKeepsItsOffsetAndTakesTheNewTime() {
+        val dueTomorrow = today.plusDays(1).withMillisOfDay(12 * 60 * 60 * 1000)
+        val (day, time) = deferSelectionFor(ninePm, 15, DAY_BEFORE_DUE, dueTomorrow)
+        assertEquals(DAY_BEFORE_DUE, day)
+        assertEquals(nineFifteenPmMs, time)
+        // Resolves to today 21:15 - in the future, so the task really hides.
+        assertTrue(resolveStartDate(StartDate.DayBeforeDue, time, dueTomorrow) > ninePm)
+    }
+
+    @Test
+    fun overdueDueAnchoredStartFallsBackToAbsolute() {
+        // Due yesterday: "due date @ 21:15" would resolve in the past and the
+        // task would never hide - fall back to absolute now + duration.
+        val dueYesterday = today.minusDays(1).withMillisOfDay(12 * 60 * 60 * 1000)
+        val (day, time) = deferSelectionFor(ninePm, 15, DUE_DATE, dueYesterday)
+        assertEquals(today, day)
+        assertEquals(nineFifteenPmMs, time)
+    }
+
+    @Test
+    fun defersToAbsoluteWhenThereIsNoDueDate() {
+        val (day, time) = deferSelectionFor(ninePm, 15, DUE_DATE, dueDate = 0)
+        assertEquals(today, day)
+        assertEquals(nineFifteenPmMs, time)
+    }
+
+    @Test
+    fun absoluteStartDefersAbsolutely() {
+        val absDay = today.plusDays(5)
+        val (day, time) = deferSelectionFor(ninePm, 15, absDay, dueTodayAtNoon)
+        assertEquals(today, day)
+        assertEquals(nineFifteenPmMs, time)
+    }
+
+    @Test
+    fun dueTimeStartDefersAbsolutely() {
+        val (day, time) = deferSelectionFor(ninePm, 15, DUE_TIME, dueTodayAtNoon)
+        assertEquals(today, day)
+        assertEquals(nineFifteenPmMs, time)
     }
 
     companion object {
