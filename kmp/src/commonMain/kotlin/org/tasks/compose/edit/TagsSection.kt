@@ -45,14 +45,18 @@ fun TagsSection(
     onClear: (TagData) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rowStyle = LocalEditRowStyle.current
     TaskEditCard(modifier = modifier) {
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+            modifier = Modifier.padding(
+                horizontal = 20.dp,
+                vertical = rowStyle.rowSpacing,
+            ),
         ) {
             TaskEditSectionLabel(
                 text = stringResource(Res.string.drawer_tags),
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(rowStyle.innerCardSpacing))
             ChipGroup {
                 tags.sortedBy(TagData::name).forEach { tag ->
                     Chip(

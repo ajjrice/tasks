@@ -54,14 +54,18 @@ fun PrioritySection(
     onPriorityChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rowStyle = LocalEditRowStyle.current
     TaskEditCard(modifier = modifier) {
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+            modifier = Modifier.padding(
+                horizontal = 20.dp,
+                vertical = rowStyle.rowSpacing,
+            ),
         ) {
             TaskEditSectionLabel(
                 text = stringResource(Res.string.sort_priority),
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(rowStyle.innerCardSpacing))
             val labels = listOf(
                 stringResource(Res.string.none),
                 stringResource(Res.string.priority_low),
@@ -133,9 +137,10 @@ private fun RowScope.PriorityButton(
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         },
     ) {
+        val rowStyle = LocalEditRowStyle.current
         Column(
             modifier = Modifier.padding(
-                vertical = 12.dp,
+                vertical = rowStyle.innerCardSpacing,
                 horizontal = CARD_HORIZONTAL_PADDING,
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
