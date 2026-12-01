@@ -43,7 +43,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -73,6 +75,7 @@ import org.tasks.caldav.BaseCaldavCalendarSettingsActivity.Companion.EXTRA_CALDA
 import org.tasks.caldav.LocalListSettingsActivity
 import org.tasks.compose.drawer.DrawerItem
 import org.tasks.compose.drawer.DrawerRowStyle
+import org.tasks.compose.drawer.rememberDrawerContentWidth
 import org.tasks.compose.drawer.SearchButtonSize
 import org.tasks.compose.drawer.TaskListDrawer
 import org.tasks.data.listSettingsClass
@@ -102,11 +105,30 @@ fun HomeScreen(
     navigator: ThreePaneScaffoldNavigator<Any>,
 ) {
     val drawerViewModel = viewModel.drawerViewModel
+    val drawerViewModelState by drawerViewModel.state.collectAsStateWithLifecycle()
     // Drawer appearance (font size / row spacing) lives in the drawer settings
     // view model; its sliders write the DataStore the settings pane exposes.
     val drawerPrefsViewModel: NavigationDrawerViewModel =
         hiltViewModel(LocalActivity.current as ComponentActivity)
-    val drawerViewModelState by drawerViewModel.state.collectAsStateWithLifecycle()
+    val drawerRowStyle = DrawerRowStyle(
+        fontSizeSp = drawerPrefsViewModel.fontSize,
+        rowSpacingDp = drawerPrefsViewModel.rowSpacing,
+    )
+    // Shrink the sheet to the widest visible row (icon + title + count/buttons),
+    // capped at Material3's default sheet width (79% of the window, max 360dp)
+    // so long titles never push the drawer past its historic slot.
+    val drawerContentWidth = rememberDrawerContentWidth(
+        items = if (drawerViewModelState.menuQuery.isNotBlank()) {
+            drawerViewModelState.searchItems
+        } else {
+            drawerViewModelState.drawerItems
+        },
+        style = drawerRowStyle,
+    )
+    val windowWidthDp = LocalConfiguration.current.screenWidthDp.dp
+    val drawerSheetWidth = drawerContentWidth.coerceAtMost(
+        (windowWidthDp * 0.79f).coerceAtMost(360.dp)
+    )
     val currentWindowInsets = WindowInsets.systemBars.asPaddingValues()
     val windowInsets = remember { mutableStateOf(currentWindowInsets) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -206,6 +228,11 @@ fun HomeScreen(
                     drawerState = drawerState,
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    // material3 1.5.0-alpha22 removed drawerWidth: the sheet sizes to the
+                    // caller's modifier, internally clamped by sizeIn(MinimumDrawerWidth,
+                    // NavigationDrawerTokens.ContainerWidth). The fit-to-content width passes
+                    // through; the internal token max still caps it.
+                    modifier = Modifier.width(drawerSheetWidth),
                 ) {
                     val context = LocalContext.current
                     val scope = rememberCoroutineScope()
@@ -213,10 +240,7 @@ fun HomeScreen(
                         TaskListDrawer(
                             drawerOpen = drawerState.isOpen,
                             drawerState = drawerViewModelState,
-                            rowStyle = DrawerRowStyle(
-                                fontSizeSp = drawerPrefsViewModel.fontSize,
-                                rowSpacingDp = drawerPrefsViewModel.rowSpacing,
-                            ),
+                            rowStyle = drawerRowStyle,
                             onQueryChange = { drawerViewModel.setMenuQuery(it) },
                             onClick = {
                                 when (it) {

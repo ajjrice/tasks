@@ -121,6 +121,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -223,6 +224,7 @@ import org.tasks.compose.tasklist.rowState
 import org.tasks.compose.drawer.DrawerItem
 import org.tasks.compose.drawer.DrawerRowStyle
 import org.tasks.compose.drawer.DrawerItemInset
+import org.tasks.compose.drawer.rememberDrawerContentWidth
 import org.tasks.compose.drawer.SearchButtonSize
 import org.tasks.compose.drawer.TaskListDrawer
 import org.tasks.compose.horizontalResizeCursor
@@ -2199,6 +2201,20 @@ private fun TaskListChrome(
         DrawerRowStyle(fontSizeSp = drawerFontSize, rowSpacingDp = drawerRowSpacing)
     }
 
+    // Shrink the modal sheet to its widest visible row (icon + title + count/buttons),
+    // capped at material3's historic slot (79% of the window, max 360dp) so long titles
+    // never make the drawer fill the window. material3 1.5.0-alpha22 removed the
+    // drawerWidth parameter: the sheet sizes to the caller's modifier, internally
+    // clamped by sizeIn(MinimumDrawerWidth, NavigationDrawerTokens.ContainerWidth).
+    val drawerContentWidth = rememberDrawerContentWidth(
+        items = if (drawerState.menuQuery.isNotBlank()) drawerState.searchItems else drawerState.drawerItems,
+        style = drawerRowStyle,
+    )
+    val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val drawerSheetWidth = drawerContentWidth.coerceAtMost(
+        (windowWidthDp * 0.79f).coerceAtMost(360.dp),
+    )
+
     // content() holds the whole NavDisplay, and the branches below move it between three call
     // sites. Without movableContentOf, every branch flip - navigating to settings, or dragging a
     // window across the narrow/wide boundary - would dispose and rebuild the navigation subtree,
@@ -2211,6 +2227,7 @@ private fun TaskListChrome(
     val modalDrawerSheet: @Composable () -> Unit = {
         ModalDrawerSheet(
             windowInsets = WindowInsets(0),
+            modifier = Modifier.width(drawerSheetWidth),
         ) {
             Box(
                 modifier = Modifier
