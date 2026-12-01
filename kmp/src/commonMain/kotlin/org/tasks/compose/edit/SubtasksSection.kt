@@ -363,7 +363,7 @@ private fun SubtaskRowContent(
             priority = node.task.priority,
             onClick = onComplete,
             enabled = !doomed,
-            modifier = Modifier.padding(top = rowStyle.rowSpacing - 8.dp),
+            modifier = Modifier.padding(top = (rowStyle.rowSpacing - 8.dp).coerceAtLeast(0.dp)),
         )
         val titleStyle = MaterialTheme.typography.bodyLarge.copy(
             fontSize = rowStyle.fontSize,
