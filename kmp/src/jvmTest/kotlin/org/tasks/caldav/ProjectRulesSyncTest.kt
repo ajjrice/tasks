@@ -81,6 +81,18 @@ class ProjectRulesSyncTest {
         assertEquals(remoteRules, incoming.projectRules)
     }
 
+    @Test
+    fun firstPropagationLandsWhenCachedCopyLacksPropertyAndTaskIsUnset() {
+        // Regression (2026-12-01): the cached local copy has NO property (null) and the
+        // task row is unset ("") — both mean "no rules", but null != "" made the merge
+        // treat this as a local edit and silently drop the remote rules forever. This is
+        // the first-propagation case: a rule set on device A never reached device B.
+        val cached = VTodo() // no X-TASKS-PROJECT-RULES -> projectRules == null
+        val incoming = Task() // projectRules defaults to ""
+        incoming.applyRemote(vtodoWithRules("sequential;children"), cached)
+        assertEquals("sequential;children", incoming.projectRules)
+    }
+
     private fun vtodoWithRules(rules: String): VTodo =
         VTodo().also { it.projectRules = rules }
 }

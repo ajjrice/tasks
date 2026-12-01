@@ -176,7 +176,11 @@ private fun org.tasks.data.entity.Task.applyOrder(remote: VTodo, local: VTodo?) 
 }
 
 private fun org.tasks.data.entity.Task.applyProjectRules(remote: VTodo, local: VTodo?) {
-    if (local == null || local.projectRules == projectRules) {
+    // VTodo.projectRules is null when the property is absent; Task.projectRules is ""
+    // when unset. Both mean "no rules", so compare normalized — otherwise a cache copy
+    // without the property never matches the unset task row and the remote rules are
+    // silently dropped on every first propagation (bug: 2026-12-01).
+    if (local == null || local.projectRules.orEmpty() == projectRules) {
         projectRules = remote.projectRules.orEmpty()
     }
 }
