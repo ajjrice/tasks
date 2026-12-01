@@ -209,22 +209,13 @@ fun SubtasksSection(
                                         )
                                     }
                                     if (compact && !node.deleted) {
-                                        // Thunderbird-style: the row keeps its own
-                                        // background and slides over a trailing
-                                        // DELETE tile; the row itself is never tinted.
-                                        val scheme = MaterialTheme.colorScheme
-                                        SwipeToRevealRow(
-                                            actions = listOf(
-                                                SwipeRevealAction(
-                                                    icon = TasksIcons.DELETE,
-                                                    label = stringResource(Res.string.delete),
-                                                    containerColor = scheme.errorContainer,
-                                                    contentColor = scheme.onErrorContainer,
-                                                    testTag = SWIPE_DELETE_TAG,
-                                                    onClick = { onRemoveSubtask(node) },
-                                                ),
-                                            ),
-                                            rowBackground = scheme.surfaceContainerLowest,
+                                        // Stock M3 SwipeToDismissBox: a completed
+                                        // left-swipe dismisses the row and deletes
+                                        // it; a short swipe springs it back (2026-12-01).
+                                        SwipeToDismissRow(
+                                            enabled = true,
+                                            rowBackground = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                            onDelete = { onRemoveSubtask(node) },
                                         ) { rowContent() }
                                     } else {
                                         rowContent()
@@ -452,7 +443,7 @@ private fun SubtaskRowActions(
         }
         compact -> IconButton(onClick = onOpen) {
             // Three dots open the subtask directly; deletion moved to the row's
-            // swipe-to-reveal panel (SwipeToRevealRow) on 2026-12-01.
+            // swipe-to-dismiss (SwipeToDismissRow) on 2026-12-01.
             SymbolIcon(
                 name = TasksIcons.MORE_VERT,
                 contentDescription = stringResource(Res.string.edit_task),
