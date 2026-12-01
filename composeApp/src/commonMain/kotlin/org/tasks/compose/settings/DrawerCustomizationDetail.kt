@@ -3,8 +3,10 @@ package org.tasks.compose.settings
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -146,7 +149,7 @@ fun DrawerCustomizationScreen(
                         ) {
                             DrawerCustomizationRow(
                                 item = list,
-                                modifier = Modifier.draggableHandle(
+                                handleModifier = Modifier.draggableHandle(
                                     onDragStopped = { viewModel.onDragStopped() },
                                 ),
                             )
@@ -161,22 +164,36 @@ fun DrawerCustomizationScreen(
 @Composable
 private fun DrawerCustomizationRow(
     item: DrawerCustomizationItem,
-    modifier: Modifier = Modifier,
+    handleModifier: Modifier = Modifier,
 ) {
     ListItem(
         headlineContent = { Text(item.name) },
         supportingContent = item.count?.takeIf { it > 0 }?.let { count ->
             { Text(count.toString()) }
         },
-        leadingContent = item.icon?.takeIf { it.isNotBlank() }?.let { icon ->
-            {
-                SymbolIcon(
-                    name = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        leadingContent = {
+            // Reorder by the grab handle only (same as the edit-screen
+            // customisation pane); the rest of the row stays free for scroll
+            // gestures on touch devices.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = handleModifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SymbolIcon(
+                        name = TasksIcons.DRAG_INDICATOR,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                item.icon?.takeIf { it.isNotBlank() }?.let { icon ->
+                    SymbolIcon(
+                        name = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
-        modifier = modifier,
     )
 }
