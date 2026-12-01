@@ -71,8 +71,6 @@ private const val DisabledAlpha = 0.38f
 
 const val DRAG_HANDLE_TAG = "subtask-drag-handle:"
 
-private val FirstLineOffset = 12.dp
-
 private val CompactRowWidth = 400.dp
 
 private val IconButtonInset = 12.dp
@@ -318,6 +316,11 @@ private fun SubtaskRowContent(
 ) {
     var editing by remember { mutableStateOf(false) }
     val doomed = node.deleted
+    // Font size & row spacing follow the "Edit screen options" sliders, like
+    // the other edit rows (LocalEditRowStyle). The row's vertical padding is
+    // the row spacing; the leading icons are offset to sit on the first text
+    // line, so they track it too.
+    val rowStyle = LocalEditRowStyle.current
     val iconTint = if (doomed) {
         MaterialTheme.colorScheme.onErrorContainer
     } else {
@@ -346,12 +349,12 @@ private fun SubtaskRowContent(
             ),
     ) {
         if (doomed) {
-            Spacer(modifier = Modifier.padding(top = FirstLineOffset).size(24.dp))
+            Spacer(modifier = Modifier.padding(top = rowStyle.rowSpacing).size(24.dp))
         } else {
             DragHandle(
                 modifier = handleModifier
                     .testTag("$DRAG_HANDLE_TAG${node.key}")
-                    .padding(top = FirstLineOffset),
+                    .padding(top = rowStyle.rowSpacing),
                 tint = iconTint.copy(alpha = DisabledAlpha),
             )
         }
@@ -360,9 +363,15 @@ private fun SubtaskRowContent(
             priority = node.task.priority,
             onClick = onComplete,
             enabled = !doomed,
-            modifier = Modifier.padding(top = FirstLineOffset - 8.dp),
+            modifier = Modifier.padding(top = rowStyle.rowSpacing - 8.dp),
         )
         val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = rowStyle.fontSize,
+            // Scale the line height with the configured font size (same 1.5
+            // ratio bodyLarge uses: 16sp/24sp), so multi-line titles and the
+            // row height shrink with small fonts instead of keeping the
+            // fixed 24sp line box.
+            lineHeight = rowStyle.fontSize * 1.5f,
             color = when {
                 doomed -> MaterialTheme.colorScheme.onErrorContainer
                 // Blocked reads grey in the task list; mirror it here (TaskEditViewModel dims
@@ -384,7 +393,7 @@ private fun SubtaskRowContent(
                 style = titleStyle,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = rowStyle.rowSpacing),
             )
         } else {
             SubtaskTitleField(
@@ -513,14 +522,18 @@ private fun CarryingBadge(count: Int) {
 
 @Composable
 private fun AgainstFirstLine(content: @Composable () -> Unit) {
-    val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+    // Same box height as one title line plus the configured row padding, so
+    // chips sit vertically centred on the first text line (rowStyle tracking,
+    // see SubtaskRowContent).
+    val rowStyle = LocalEditRowStyle.current
+    val lineHeight = MaterialTheme.typography.bodyLarge.copy(fontSize = rowStyle.fontSize).lineHeight
     val height = if (lineHeight.isSp) {
         with(LocalDensity.current) { lineHeight.toDp() }
     } else {
-        FirstLineOffset * 2
+        rowStyle.rowSpacing * 2
     }
     Box(
-        modifier = Modifier.height(FirstLineOffset * 2 + height),
+        modifier = Modifier.height(rowStyle.rowSpacing * 2 + height),
         contentAlignment = Alignment.Center,
     ) {
         content()

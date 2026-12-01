@@ -142,7 +142,7 @@ internal fun RowScope.SubtaskTitleField(
         ),
         modifier = Modifier
             .weight(1f)
-            .padding(vertical = 12.dp)
+            .padding(vertical = LocalEditRowStyle.current.rowSpacing)
             .bringIntoViewRequester(bringCaretIntoView)
             .focusRequester(focusRequester)
             .onFocusChanged {
