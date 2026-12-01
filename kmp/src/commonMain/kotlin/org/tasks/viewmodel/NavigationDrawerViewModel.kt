@@ -12,10 +12,12 @@ import kotlinx.coroutines.launch
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.preferences.AppPreferences
 import org.tasks.preferences.DrawerSettings
+import org.tasks.preferences.TasksPreferences
 
 open class NavigationDrawerViewModel(
     private val appPreferences: AppPreferences,
     private val refreshBroadcaster: RefreshBroadcaster,
+    private val tasksPreferences: TasksPreferences,
     persistenceScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -23,6 +25,15 @@ open class NavigationDrawerViewModel(
         private set
 
     var loaded by mutableStateOf(false)
+        private set
+
+    // Drawer appearance (the "Navigation drawer" settings pane sliders). The
+    // drawer itself observes the DataStore flows directly, so writes here
+    // restyle the live drawer without any plumbing through the app state.
+    var fontSize by mutableStateOf(DEFAULT_FONT_SIZE)
+        private set
+
+    var rowSpacing by mutableStateOf(DEFAULT_ROW_SPACING)
         private set
 
     private val writes = PreferenceWriteQueue(
@@ -35,6 +46,20 @@ open class NavigationDrawerViewModel(
     init {
         viewModelScope.launch {
             reloadSafely()
+        }
+        // Observe the appearance values rather than only reading them on
+        // reload: several screens host their own view model instance (the
+        // settings pane writes through one, the drawer reads through
+        // another), and the flow keeps every instance in sync live.
+        viewModelScope.launch {
+            tasksPreferences
+                .flow(TasksPreferences.drawerFontSize, DEFAULT_FONT_SIZE)
+                .collect { fontSize = it }
+        }
+        viewModelScope.launch {
+            tasksPreferences
+                .flow(TasksPreferences.drawerRowSpacing, DEFAULT_ROW_SPACING)
+                .collect { rowSpacing = it }
         }
     }
 
@@ -93,6 +118,24 @@ open class NavigationDrawerViewModel(
     fun updateHideUnusedPlaces(enabled: Boolean) {
         settings = settings.copy(hideUnusedPlaces = enabled)
         persist { appPreferences.setHideUnusedPlaces(enabled) }
+    }
+
+    fun updateFontSize(value: Int) {
+        fontSize = value
+        // Quiet write (no refresh broadcast): the drawer rows observe the
+        // DataStore flow themselves, and a broadcast on every slider tick
+        // would churn the whole task list mid-drag.
+        writes.write { tasksPreferences.set(TasksPreferences.drawerFontSize, value) }
+    }
+
+    fun updateRowSpacing(value: Int) {
+        rowSpacing = value
+        writes.write { tasksPreferences.set(TasksPreferences.drawerRowSpacing, value) }
+    }
+
+    companion object {
+        const val DEFAULT_FONT_SIZE = 16
+        const val DEFAULT_ROW_SPACING = 16
     }
 }
 

@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -55,6 +56,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,6 +144,12 @@ fun TaskListDrawer(
     searchActive: Boolean = true,
     /** Called when this drawer's search box is closed; turns the shared search mode off. */
     onSearchActiveChange: (Boolean) -> Unit = {},
+    /**
+     * Row appearance from the drawer's settings-pane sliders (font size + row
+     * spacing). Hosts observe the preference and pass the current style so the
+     * drawer restyles live; the default reproduces the historic fixed metrics.
+     */
+    rowStyle: DrawerRowStyle = DEFAULT_DRAWER_ROW_STYLE,
 ) {
     // The query lives in the view model, not here. Where the sidebar is pinned to a rail the modal
     // sheet's copy of this drawer is composed alongside the sidebar's, and a local copy let the two
@@ -179,6 +187,7 @@ fun TaskListDrawer(
     // row would still sit under the clock and system icons, so the list content starts below the
     // status bar. Zero on platforms without one.
     val statusBarPadding = systemBarPadding.calculateTopPadding()
+    CompositionLocalProvider(LocalDrawerRowStyle provides rowStyle) {
     Column(
         modifier = Modifier
             .testTag(TestTags.NAVIGATION_DRAWER)
@@ -221,7 +230,7 @@ fun TaskListDrawer(
                         .padding(
                             start = DrawerItemInset,
                             end = DrawerItemInset,
-                            top = if (isFirst && index > 0) 8.dp else 0.dp,
+                            top = if (isFirst && index > 0) rowStyle.groupGap else 0.dp,
                         ),
                     shape = shape,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -272,6 +281,7 @@ fun TaskListDrawer(
             )
         }
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -285,6 +295,7 @@ fun FilterItem(
 ) {
     val tooltipState = rememberTooltipState()
     val scope = rememberCoroutineScope()
+    val style = LocalDrawerRowStyle.current
     var hoverJob by remember { mutableStateOf<Job?>(null) }
     // Split-screen: whether Ctrl/Cmd was held for the press currently in flight. Tracked on
     // the Initial pass, which runs before the row's own clickable sees the event (parent pass
@@ -357,6 +368,7 @@ fun FilterItem(
     ) {
         TasksIcon(
             label = item.icon,
+            size = style.iconSize,
             tint = when {
                 item.color == 0 -> MaterialTheme.colorScheme.onSurface
                 item.adjustColor && isDarkTheme() ->
@@ -376,7 +388,9 @@ fun FilterItem(
                 Text(
                     text = item.title,
                     color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = style.fontSize,
+                    ),
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
@@ -398,6 +412,9 @@ fun FilterItem(
                         Text(
                             text = formatNumber(item.count),
                             color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = style.fontSize,
+                            ),
                         )
                     }
                 }
@@ -421,6 +438,7 @@ fun HeaderItem(
     val isEmptyListAccount = !item.hasChildren &&
             item.canAdd &&
             item.header.subheaderType != NavigationDrawerSubheader.SubheaderType.PREFERENCE
+    val style = LocalDrawerRowStyle.current
     DrawerRow(
         modifier = modifier,
         icon = item.header.accountIcon,
@@ -435,7 +453,10 @@ fun HeaderItem(
         },
     ) {
         if (collapsible) {
-            IconButton(onClick = toggleCollapsed) {
+            IconButton(
+                onClick = toggleCollapsed,
+                modifier = Modifier.size(style.iconButtonSize),
+            ) {
                 Chevron(item.collapsed)
             }
         }
@@ -448,7 +469,10 @@ fun HeaderItem(
                     )
                 }
             } else {
-                IconButton(onClick = onAddClick) {
+                IconButton(
+                    onClick = onAddClick,
+                    modifier = Modifier.size(style.iconButtonSize),
+                ) {
                     SymbolIcon(
                         name = TasksIcons.ADD,
                         contentDescription = stringResource(
@@ -465,7 +489,10 @@ fun HeaderItem(
             }
         }
         if (item.hasError) {
-            IconButton(onClick = onErrorClick) {
+            IconButton(
+                onClick = onErrorClick,
+                modifier = Modifier.size(style.iconButtonSize),
+            ) {
                 SymbolIcon(
                     name = TasksIcons.SYNC_PROBLEM,
                     contentDescription = null,
@@ -513,6 +540,7 @@ private fun DrawerRow(
     onClick: (() -> Unit)?,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    val style = LocalDrawerRowStyle.current
     MenuRow(
         modifier = modifier,
         padding = PaddingValues(start = 16.dp),
@@ -522,7 +550,7 @@ private fun DrawerRow(
             Image(
                 painter = painterResource(icon.drawable),
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(style.iconSize),
                 colorFilter = if (icon.tinted) {
                     ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
                 } else {
@@ -532,6 +560,7 @@ private fun DrawerRow(
         } else {
             TasksIcon(
                 label = iconLabel,
+                size = style.iconSize,
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -547,7 +576,8 @@ private fun DrawerRow(
                         text = title,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            lineHeight = MaterialTheme.typography.titleMedium.fontSize,
+                            fontSize = style.fontSize,
+                            lineHeight = style.fontSize,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -557,7 +587,8 @@ private fun DrawerRow(
                             text = subtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                lineHeight = MaterialTheme.typography.labelSmall.fontSize,
+                                fontSize = style.subtitleFontSize,
+                                lineHeight = style.subtitleFontSize,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -578,15 +609,22 @@ fun MenuRow(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Row(
-        modifier = modifier
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .height(48.dp)
-            .padding(padding)
-            .fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
+    val style = LocalDrawerRowStyle.current
+    // The row height follows the drawer appearance sliders (48dp at the
+    // defaults). The M3 48dp minimum touch target is relaxed inside the row so
+    // the height can actually collapse; trailing buttons size themselves from
+    // the style instead.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Row(
+            modifier = modifier
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .height(style.rowHeight)
+                .padding(padding)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
 }
 
 private fun endTooltipPositionProvider(layoutDirection: LayoutDirection) =

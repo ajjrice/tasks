@@ -188,6 +188,8 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         // text size in sp and the row vertical padding in dp.
         val editFontSize = intPreferencesKey("edit_font_size")
         val editRowSpacing = intPreferencesKey("edit_row_spacing")
+        val drawerFontSize = intPreferencesKey("drawer_font_size")
+        val drawerRowSpacing = intPreferencesKey("drawer_row_spacing")
 
         // Customize edit screen: JSON array of {"id","enabled"} entries in the user's
         // display order (hidden rows stay in the list so re-enabling restores their spot).

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.appearance
 import tasks.kmp.generated.resources.customize_drawer
 import tasks.kmp.generated.resources.customize_drawer_summary
 import tasks.kmp.generated.resources.drawer_filters
@@ -25,8 +26,10 @@ import tasks.kmp.generated.resources.drawer_places
 import tasks.kmp.generated.resources.drawer_tags
 import tasks.kmp.generated.resources.enabled
 import tasks.kmp.generated.resources.filter_recently_modified
+import tasks.kmp.generated.resources.font_size
 import tasks.kmp.generated.resources.hide_unused_places
 import tasks.kmp.generated.resources.hide_unused_tags
+import tasks.kmp.generated.resources.row_spacing
 import tasks.kmp.generated.resources.today
 
 @Composable
@@ -38,7 +41,11 @@ fun NavigationDrawerScreen(
     hideUnusedTags: Boolean,
     placesEnabled: Boolean,
     hideUnusedPlaces: Boolean,
+    fontSize: Int = 16,
+    rowSpacing: Int = 16,
     onCustomizeDrawer: (() -> Unit)? = null,
+    onFontSizeChange: (Int) -> Unit = {},
+    onRowSpacingChange: (Int) -> Unit = {},
     onFiltersEnabled: (Boolean) -> Unit,
     onShowToday: (Boolean) -> Unit,
     onShowRecentlyModified: (Boolean) -> Unit,
@@ -64,6 +71,36 @@ fun NavigationDrawerScreen(
                     summary = stringResource(Res.string.customize_drawer_summary),
                     showChevron = true,
                     onClick = onCustomizeDrawer,
+                )
+            }
+        }
+
+        // Appearance section: font size + row spacing for the drawer rows
+        // (mirrors the "Task list options" appearance card).
+        SectionHeader(
+            stringResource(Res.string.appearance),
+            modifier = Modifier.padding(horizontal = SettingsContentPadding),
+        )
+        Column(
+            modifier = Modifier.padding(horizontal = SettingsContentPadding),
+            verticalArrangement = Arrangement.spacedBy(SettingsCardGap),
+        ) {
+            SettingsItemCard(position = CardPosition.First) {
+                SliderPreferenceRow(
+                    title = stringResource(Res.string.font_size),
+                    value = fontSize,
+                    min = 10,
+                    max = 48,
+                    onValueChange = onFontSizeChange,
+                )
+            }
+            SettingsItemCard(position = CardPosition.Last) {
+                SliderPreferenceRow(
+                    title = stringResource(Res.string.row_spacing),
+                    value = rowSpacing,
+                    min = 0,
+                    max = 16,
+                    onValueChange = onRowSpacingChange,
                 )
             }
         }

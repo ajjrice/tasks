@@ -49,6 +49,10 @@ class TagPickerActivity : ThemedInjectingAppCompatActivity() {
                 TagPicker(
                     viewModel = viewModel,
                     onBackClicked = { handleBackPressed() },
+                    // Name-click fast path: the tag is already added to the
+                    // selection, so just commit the selection and close -
+                    // the same result the back handler returns.
+                    onPickSingle = ::commitAndFinish,
                     getTagIcon = viewModel::getIcon,
                     getTagColor = viewModel::getColor,
                 )
@@ -58,17 +62,21 @@ class TagPickerActivity : ThemedInjectingAppCompatActivity() {
 
     private fun handleBackPressed() {
         if (Strings.isNullOrEmpty(viewModel.searchText.value)) {
-            setResult(
-                Activity.RESULT_OK,
-                Intent()
-                    .putExtra(EXTRA_TASKS, taskIds)
-                    .putParcelableArrayListExtra(EXTRA_PARTIALLY_SELECTED, viewModel.getPartiallySelected())
-                    .putParcelableArrayListExtra(EXTRA_SELECTED, viewModel.getSelected())
-            )
-            finish()
+            commitAndFinish()
         } else {
             viewModel.search("")
         }
+    }
+
+    private fun commitAndFinish() {
+        setResult(
+            Activity.RESULT_OK,
+            Intent()
+                .putExtra(EXTRA_TASKS, taskIds)
+                .putParcelableArrayListExtra(EXTRA_PARTIALLY_SELECTED, viewModel.getPartiallySelected())
+                .putParcelableArrayListExtra(EXTRA_SELECTED, viewModel.getSelected())
+        )
+        finish()
     }
 
     companion object {

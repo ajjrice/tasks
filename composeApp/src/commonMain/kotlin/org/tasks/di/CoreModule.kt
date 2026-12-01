@@ -493,6 +493,7 @@ val coreModule: Module = module {
         NavigationDrawerViewModel(
             appPreferences = get(),
             refreshBroadcaster = get(),
+            tasksPreferences = get(),
             persistenceScope = get(),
         )
     }

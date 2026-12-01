@@ -197,6 +197,7 @@
     <string name="task_list_options">Task list options</string>
     <string name="font_size">Font size</string>
     <string name="row_spacing">Row spacing</string>
+    <string name="appearance">Appearance</string>
     <string name="EPr_fullTask_title">Show full task title</string>
     <string name="show_description">Show description</string>
     <string name="show_full_description">Show full description</string>

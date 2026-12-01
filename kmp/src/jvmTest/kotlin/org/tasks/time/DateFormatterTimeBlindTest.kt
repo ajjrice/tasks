@@ -6,6 +6,7 @@ import org.tasks.kmp.org.tasks.time.DateFormatter
 import org.tasks.kmp.org.tasks.time.PlatformDateFormatter
 import org.tasks.kmp.org.tasks.time.RelativeDayStrings
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,10 +30,23 @@ class DateFormatterTimeBlindTest {
         yesterdayAbbrevLowercase = "yest",
     )
     private val formatter = DateFormatter(strings, PlatformDateFormatter(), is24HourFormat = true)
-    private val now = DateTimeUtils2.currentTimeMillis()
+    private val now: Long
+        get() = DateTimeUtils2.currentTimeMillis()
+
+    // The clock is pinned to 12:00 today for every test: the time-delta
+    // assertions anchor on "now" (exact diffs), while +/-3h offsets must also
+    // stay on the same calendar day. Running unfixed, the suite failed after
+    // 21:00 local, where now + 3h is already tomorrow.
+    @BeforeTest
+    fun fixClockToNoon() {
+        DateTimeUtils2.setCurrentMillisFixed(
+            DateTimeUtils2.currentTimeMillis().startOfDay() + 12 * 3_600_000L
+        )
+    }
 
     @AfterTest
     fun resetFlags() {
+        DateTimeUtils2.setCurrentMillisSystem()
         DateFormatPreferences.timeBlindLabels.value = false
         DateFormatPreferences.alwaysDisplayFullDate.value = false
     }

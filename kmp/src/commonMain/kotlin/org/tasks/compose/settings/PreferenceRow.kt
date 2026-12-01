@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.tasks.themes.WarningColor
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Slider
+import kotlin.math.roundToInt
 
 @Composable
 fun PreferenceRow(
@@ -230,6 +233,54 @@ fun DangerCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun SliderPreferenceRow(
+    title: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    onValueChange: (Int) -> Unit,
+) {
+    // Mirrors the native Android slider row: title + current value above a
+    // full-width M3 slider. Shared by the task-list, edit-screen, and drawer
+    // appearance panes.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = SettingsContentPadding + SettingsIconSize + SettingsContentPadding,
+                end = SettingsContentPadding,
+                top = SettingsRowPadding,
+                bottom = SettingsRowPadding,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = value.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.roundToInt()) },
+            valueRange = min.toFloat()..max.toFloat(),
+            steps = max - min - 1,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

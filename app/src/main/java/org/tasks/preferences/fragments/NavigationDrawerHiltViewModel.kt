@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.injection.ApplicationScope
 import org.tasks.preferences.Preferences
+import org.tasks.preferences.TasksPreferences
 import org.tasks.viewmodel.NavigationDrawerViewModel
 import javax.inject.Inject
 
@@ -12,9 +13,11 @@ import javax.inject.Inject
 class NavigationDrawerHiltViewModel @Inject constructor(
     preferences: Preferences,
     refreshBroadcaster: RefreshBroadcaster,
+    tasksPreferences: TasksPreferences,
     @ApplicationScope persistenceScope: CoroutineScope,
 ) : NavigationDrawerViewModel(
     appPreferences = preferences,
     refreshBroadcaster = refreshBroadcaster,
+    tasksPreferences = tasksPreferences,
     persistenceScope = persistenceScope,
 )

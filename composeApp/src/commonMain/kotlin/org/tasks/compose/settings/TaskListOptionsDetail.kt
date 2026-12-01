@@ -312,53 +312,6 @@ private fun ChipToggleRow(
     }
 }
 
-@Composable
-internal fun SliderPreferenceRow(
-    title: String,
-    value: Int,
-    min: Int,
-    max: Int,
-    onValueChange: (Int) -> Unit,
-) {
-    // Mirrors the native Android slider row: title + current value above a
-    // full-width M3 slider.
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = SettingsContentPadding + SettingsIconSize + SettingsContentPadding,
-                end = SettingsContentPadding,
-                top = SettingsRowPadding,
-                bottom = SettingsRowPadding,
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = value.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onValueChange(it.roundToInt()) },
-            valueRange = min.toFloat()..max.toFloat(),
-            steps = max - min - 1,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChipAppearanceDialog(

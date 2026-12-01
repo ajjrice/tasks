@@ -54,6 +54,7 @@ import androidx.core.content.IntentCompat.getParcelableExtra
 import androidx.fragment.compose.AndroidFragment
 import androidx.fragment.compose.rememberFragmentState
 import androidx.hilt.navigation.compose.hiltViewModel
+import org.tasks.viewmodel.NavigationDrawerViewModel
 import com.todoroo.astrid.activity.MainActivity.Companion.OPEN_FILTER
 import com.todoroo.astrid.activity.MainActivityViewModel
 import com.todoroo.astrid.activity.TaskEditFragment
@@ -71,6 +72,7 @@ import org.tasks.billing.PurchaseActivity.Companion.EXTRA_SOURCE
 import org.tasks.caldav.BaseCaldavCalendarSettingsActivity.Companion.EXTRA_CALDAV_ACCOUNT
 import org.tasks.caldav.LocalListSettingsActivity
 import org.tasks.compose.drawer.DrawerItem
+import org.tasks.compose.drawer.DrawerRowStyle
 import org.tasks.compose.drawer.SearchButtonSize
 import org.tasks.compose.drawer.TaskListDrawer
 import org.tasks.data.listSettingsClass
@@ -100,6 +102,10 @@ fun HomeScreen(
     navigator: ThreePaneScaffoldNavigator<Any>,
 ) {
     val drawerViewModel = viewModel.drawerViewModel
+    // Drawer appearance (font size / row spacing) lives in the drawer settings
+    // view model; its sliders write the DataStore the settings pane exposes.
+    val drawerPrefsViewModel: NavigationDrawerViewModel =
+        hiltViewModel(LocalActivity.current as ComponentActivity)
     val drawerViewModelState by drawerViewModel.state.collectAsStateWithLifecycle()
     val currentWindowInsets = WindowInsets.systemBars.asPaddingValues()
     val windowInsets = remember { mutableStateOf(currentWindowInsets) }
@@ -207,6 +213,10 @@ fun HomeScreen(
                         TaskListDrawer(
                             drawerOpen = drawerState.isOpen,
                             drawerState = drawerViewModelState,
+                            rowStyle = DrawerRowStyle(
+                                fontSizeSp = drawerPrefsViewModel.fontSize,
+                                rowSpacingDp = drawerPrefsViewModel.rowSpacing,
+                            ),
                             onQueryChange = { drawerViewModel.setMenuQuery(it) },
                             onClick = {
                                 when (it) {

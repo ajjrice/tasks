@@ -221,6 +221,7 @@ import org.tasks.compose.tasklist.indexOf
 import org.tasks.compose.tasklist.planManualSortMove
 import org.tasks.compose.tasklist.rowState
 import org.tasks.compose.drawer.DrawerItem
+import org.tasks.compose.drawer.DrawerRowStyle
 import org.tasks.compose.drawer.DrawerItemInset
 import org.tasks.compose.drawer.SearchButtonSize
 import org.tasks.compose.drawer.TaskListDrawer
@@ -2182,6 +2183,22 @@ private fun TaskListChrome(
 ) {
     val scope = rememberCoroutineScope()
 
+    // Live drawer appearance from the "Navigation drawer" settings pane's
+    // font-size / row-spacing sliders (same DataStore-flow pattern as the task
+    // list's appearance sliders), so both drawer surfaces restyle live.
+    val drawerTasksPreferences = koinInject<TasksPreferences>()
+    val drawerFontSize by drawerTasksPreferences
+        .flow(TasksPreferences.drawerFontSize, DrawerRowStyle.DEFAULT_FONT_SIZE_SP)
+        .distinctUntilChanged()
+        .collectAsState(initial = DrawerRowStyle.DEFAULT_FONT_SIZE_SP)
+    val drawerRowSpacing by drawerTasksPreferences
+        .flow(TasksPreferences.drawerRowSpacing, DrawerRowStyle.DEFAULT_ROW_SPACING_DP)
+        .distinctUntilChanged()
+        .collectAsState(initial = DrawerRowStyle.DEFAULT_ROW_SPACING_DP)
+    val drawerRowStyle = remember(drawerFontSize, drawerRowSpacing) {
+        DrawerRowStyle(fontSizeSp = drawerFontSize, rowSpacingDp = drawerRowSpacing)
+    }
+
     // content() holds the whole NavDisplay, and the branches below move it between three call
     // sites. Without movableContentOf, every branch flip - navigating to settings, or dragging a
     // window across the narrow/wide boundary - would dispose and rebuild the navigation subtree,
@@ -2206,6 +2223,7 @@ private fun TaskListChrome(
                 TaskListDrawer(
                     drawerOpen = materialDrawerState.isOpen,
                     drawerState = drawerState,
+                    rowStyle = drawerRowStyle,
                     onQueryChange = { drawerViewModel?.setMenuQuery(it) },
                     onClick = onDrawerItemClick,
                     // Split entry works from either drawer surface (modal sheet or sidebar).
@@ -2269,6 +2287,7 @@ private fun TaskListChrome(
                     TaskListDrawer(
                         drawerOpen = true,
                         drawerState = drawerState,
+                        rowStyle = drawerRowStyle,
                         onQueryChange = { drawerViewModel?.setMenuQuery(it) },
                         onClick = onDrawerItemClick,
                         onFilterCtrlClick = onFilterCtrlClick,
