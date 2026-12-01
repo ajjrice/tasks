@@ -11,7 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.factoryOf
@@ -22,12 +21,13 @@ import org.koin.dsl.module
 import org.tasks.TaskEditDestination
 import org.tasks.analytics.Reporting
 import org.tasks.audio.SoundPlayer
-import org.tasks.auth.TasksOAuthClient
+import org.tasks.billing.StoreSubscriptionProvider
 import org.tasks.broadcast.ComposeRefreshBroadcaster
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.CaldavClientFactory
 import org.tasks.caldav.CaldavClientProvider
 import org.tasks.caldav.CaldavSynchronizer
+import org.tasks.caldav.TasksBasicAuth
 import org.tasks.calendars.CalendarHelper
 import org.tasks.compose.accounts.AddAccountViewModel
 import org.tasks.compose.chips.ChipDataProvider
@@ -56,13 +56,13 @@ import org.tasks.filters.CaldavListCache
 import org.tasks.filters.FilterPreferenceCodec
 import org.tasks.filters.FilterProvider
 import org.tasks.googleapis.DefaultListProvider
-import org.tasks.googleapis.DesktopGoogleTasksSynchronizer
-import org.tasks.googleapis.GoogleTasksCredentialsAdapter
+import org.tasks.googleapis.GoogleTasksAccountSynchronizer
+import org.tasks.googleapis.GoogleTasksCredentialsProvider
 import org.tasks.googleapis.GtasksInvoker
+import org.tasks.auth.oauthClient
 import org.tasks.http.KtorClientFactory
 import org.tasks.http.OkHttpClientFactory
 import org.tasks.http.OkHttpKtorClientFactory
-import org.tasks.http.toKtor
 import org.tasks.jobs.BackgroundWork
 import org.tasks.jobs.RefreshScheduler
 import org.tasks.location.Geocoder
@@ -122,7 +122,7 @@ val commonModule = module {
     single<BackgroundWork> {
         val scope = get<CoroutineScope>()
         val refreshScheduler = get<RefreshScheduler>()
-        val runner = SyncRunner(scope, get(), { get() }, get()) { pass ->
+        val runner = SyncRunner(scope, get(), get(), { get() }, get()) { pass ->
             val caldavSynchronizer = get<CaldavSynchronizer>()
             val etebaseSynchronizer = get<EtebaseSynchronizer>()
             pass.accounts(TYPE_CALDAV, TYPE_TASKS).forEach { account ->
@@ -132,7 +132,7 @@ val commonModule = module {
                 etebaseSynchronizer.sync(account, hasPro = pass.hasPro)
             }
             pass.accounts(TYPE_GOOGLE_TASKS).forEach { account ->
-                get<DesktopGoogleTasksSynchronizer>()
+                get<GoogleTasksAccountSynchronizer>()
                     .sync(account, hasPro = pass.googleAndMicrosoftPro)
             }
             val microsoftAccounts = pass.accounts(TYPE_MICROSOFT)
@@ -167,21 +167,27 @@ val commonModule = module {
     }
     factory<KtorClientFactory> { OkHttpKtorClientFactory(get()) }
     factory<CaldavClientProvider> {
+        val storeSubscriptions = getOrNull<StoreSubscriptionProvider>()
         CaldavClientProvider(
             encryption = get(),
             tasksPreferences = get(),
             environment = get(),
             httpClientFactory = get(),
             tokenProvider = getOrNull(),
+            subscriptionProvider = {
+                storeSubscriptions?.current?.let { info ->
+                    info.purchaseToken?.let { TasksBasicAuth.SubscriptionInfo(info.sku, it) }
+                }
+            },
         )
     }
     factory<CaldavClientFactory> { get<CaldavClientProvider>() }
     factory<Encryption> { get<KeyStoreEncryption>() }
     factory<EtebaseClientFactory> { get<EtebaseClientProvider>() }
     factoryOf(::EtebaseSynchronizer)
-    single { TasksOAuthClient(httpClient = runBlocking { get<OkHttpClientFactory>().newClient() }.toKtor()) }
+    single { get<OkHttpClientFactory>().oauthClient(foreground = false) }
     factory {
-        DesktopGoogleTasksSynchronizer(
+        GoogleTasksAccountSynchronizer(
             caldavDao = get(),
             taskDao = get(),
             dirtyDao = get(),
@@ -195,10 +201,27 @@ val commonModule = module {
             appPreferences = get(),
             repeatTaskHelper = get(),
             taskCompleter = get(),
-            encryption = get(),
             createTask = { TaskCreator().createBlankTask() },
-            proxyAuthProvider = get(),
-            oauthClient = get(),
+            credentials = get(),
+        )
+    }
+    factory {
+        val appPreferences = get<AppPreferences>()
+        MicrosoftSynchronizer(
+            caldavDao = get(),
+            taskDao = get(),
+            dirtyDao = get(),
+            taskSaver = get(),
+            refreshBroadcaster = get(),
+            taskDeleter = get(),
+            reporting = get(),
+            clientProvider = get(),
+            tagDao = get(),
+            tagDataDao = get(),
+            appPreferences = appPreferences,
+            vtodoCache = get(),
+            createTask = { TaskCreator().createBlankTask() },
+            setDefaultList = { appPreferences.setDefaultList(it.calendar.uuid) },
         )
     }
     single { Locale.getDefault() }
@@ -209,15 +232,7 @@ val commonModule = module {
             reporting = get(),
             purchaseState = get(),
             invokerFactory = { account ->
-                GtasksInvoker(
-                    GoogleTasksCredentialsAdapter(
-                        account = account,
-                        encryption = get(),
-                        proxyAuthProvider = get(),
-                        caldavDao = get(),
-                        oauthClient = get(),
-                    )
-                )
+                GtasksInvoker(get<GoogleTasksCredentialsProvider>().adapter(account))
             },
             isDark = params.get(),
             account = params.get(),

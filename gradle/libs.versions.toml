@@ -6,9 +6,8 @@ android-minSdk = "26"
 android-targetSdk = "36"
 accompanist = "0.37.3"
 activity-compose = "1.13.0"
-appauth = "0.11.1"
 appcompat = "1.8.0"
-appfunctions = "1.0.0-alpha11"
+appfunctions = "1.0.0-rc01"
 coil = "2.7.0"
 compose = "2026.09.00"
 compose-multiplatform = "1.12.2"
@@ -64,6 +63,7 @@ protobuf = "4.33.2"
 recyclerview = "1.4.0"
 room = "3.0.3"
 shortcut-badger = "1.1.22"
+slf4j = "2.0.19"
 timber = "5.0.1"
 swiperefreshlayout = "1.2.0"
 work = "2.12.0"
@@ -116,8 +116,7 @@ androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidx-
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
 androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidx-uiautomator" }
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
-appauth = { module = "net.openid:appauth", version.ref = "appauth" }
-dav4kmp = { module = "org.tasks:dav4kmp", version = "1.0.0-beta01" }
+dav4kmp = { module = "org.tasks:dav4kmp", version = "1.0.0-beta03" }
 bitfire-ical4android = { module = "com.github.tasks:ical4android", version.ref = "ical4android"}
 ical4j = { module = "org.mnode.ical4j:ical4j", version.ref = "ical4j" }
 coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
@@ -185,7 +184,6 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.8.0-0.6.x-compat" }
 kotlinx-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version = "0.5.2" }
 kotlinx-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.11.0" }
-ktor = { module = "io.ktor:ktor-client-android", version.ref = "ktor" }
 ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
@@ -229,6 +227,7 @@ oss-licenses-plugin = { module = "com.google.android.gms:oss-licenses-plugin", v
 pebblekit = { module = "com.getpebble:pebblekit", version = "4.0.1" }
 persistent-cookiejar = { module = "com.github.franmontiel:PersistentCookieJar", version.ref = "persistent-cookiejar" }
 robolectric = { module = "org.robolectric:robolectric", version = "4.16.1" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 play-billing-ktx = { module = "com.android.billingclient:billing-ktx", version = "9.1.0" }
 play-review = { module = "com.google.android.play:review-ktx", version = "2.0.2" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "play-services-code-scanner" }

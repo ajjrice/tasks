@@ -1,6 +1,9 @@
 package org.tasks.di
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.room3.Room
+import com.todoroo.astrid.service.CommonUpgrades
+import com.todoroo.astrid.service.Upgrade_15_15_OpenTasksStatus
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.factoryOf
@@ -8,20 +11,31 @@ import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 import org.tasks.analytics.Reporting
 import org.tasks.auth.AndroidSignInHandler
+import org.tasks.auth.OAuthRedirect
+import org.tasks.auth.SchemeRedirect
 import org.tasks.auth.SignInHandler
-import kotlinx.coroutines.flow.flowOf
-import org.tasks.TasksBuildConfig
+import org.tasks.billing.CompositeSubscriptionProvider
+import org.tasks.billing.GitHubSponsorClient
+import org.tasks.billing.GitHubSponsorVerifier
+import org.tasks.billing.GitHubSponsorOAuthClient
 import org.tasks.billing.EntitlementSubscriptionProvider
+import org.tasks.billing.debugProFlow
 import org.tasks.billing.PurchaseEntitlement
+import org.tasks.billing.StoreSubscriptionProvider
 import org.tasks.billing.SubscriptionProvider
 import org.tasks.caldav.FileStorage
 import org.tasks.caldav.VtodoCache
 import org.tasks.data.OpenTaskDao
 import org.tasks.etebase.EtebaseClientProvider
+import org.tasks.googleapis.GoogleTasksCredentialsProvider
+import org.tasks.gtasks.AccountManagerCredentials
+import org.tasks.gtasks.GoogleAccountManager
+import org.tasks.gtasks.GoogleAccountPicker
 import org.tasks.opentasks.OpenTasksSyncer
 import org.tasks.opentasks.OpenTasksSynchronizer
 import org.tasks.http.AndroidOkHttpClientFactory
 import org.tasks.http.OkHttpClientFactory
+import org.tasks.auth.tasksOAuthSignIn
 import org.tasks.data.db.CommonMigrations
 import org.tasks.data.db.Database
 import org.tasks.data.db.setBundledDriver
@@ -32,6 +46,8 @@ import org.tasks.preferences.TasksPreferences
 import org.tasks.security.AndroidKeyStoreEncryption
 import org.tasks.security.KeyStoreEncryption
 import org.tasks.service.TaskCleanup
+import org.tasks.service.Upgrader
+import org.tasks.sync.microsoft.MicrosoftTokenSource
 
 actual fun platformModule(): Module = module {
     includes(flavorModule)
@@ -52,6 +68,7 @@ actual fun platformModule(): Module = module {
         val tasksPreferences = get<TasksPreferences>()
         object : Reporting {
             override val tasksPreferences = tasksPreferences
+            override val analyticsEnabled = false
             override fun logEvent(event: String, vararg params: Pair<String, Any>) {}
             override fun addTask(source: String) {}
             override fun completeTask(source: String) {}
@@ -60,7 +77,50 @@ actual fun platformModule(): Module = module {
         }
     }
     single<KeyStoreEncryption> { AndroidKeyStoreEncryption() }
-    factory<SignInHandler> { AndroidSignInHandler(androidContext(), get(), get(), get(), get(), get()) }
+    single<GitHubSponsorClient> {
+        GitHubSponsorOAuthClient(
+            verify = get<GitHubSponsorVerifier>()::verify,
+            redirect = get<SchemeRedirect>(),
+        )
+    }
+    single { SchemeRedirect(androidContext()) }
+    single<OAuthRedirect> { get<SchemeRedirect>() }
+    single {
+        get<OkHttpClientFactory>().tasksOAuthSignIn(
+            caldavDao = get(),
+            encryption = get<KeyStoreEncryption>(),
+            serverEnvironment = get(),
+            clientFactory = get(),
+            purchaseClaim = get(),
+            pushTokenManager = get(),
+            analytics = get<Reporting>(),
+            redirect = get(),
+        )
+    }
+    single {
+        val tasksPreferences = get<TasksPreferences>()
+        GoogleAccountManager(
+            context = androidContext(),
+            authErrors = object : GoogleAccountManager.AuthErrorNotifications {
+                override suspend fun alreadyNotified(account: String, scope: String) =
+                    tasksPreferences.get(notifiedKey(account, scope), false)
+
+                override suspend fun setAlreadyNotified(account: String, scope: String, notified: Boolean) =
+                    tasksPreferences.set(notifiedKey(account, scope), notified)
+            },
+        )
+    }
+    single<GoogleTasksCredentialsProvider> { AccountManagerCredentials(get()) }
+    single { GoogleAccountPicker(androidContext(), get()) }
+    factory<SignInHandler>(PlatformSignInHandler) {
+        AndroidSignInHandler(
+            signIn = get(),
+            microsoftSignIn = getOrNull(),
+            googleAccountPicker = get(),
+            caldavDao = get(),
+            analytics = get<Reporting>(),
+        )
+    }
     single<Database> {
         val context = androidContext()
         val dbFile = context.getDatabasePath(Database.NAME)
@@ -77,6 +137,23 @@ actual fun platformModule(): Module = module {
         val context = androidContext()
         TasksPreferences(createDataStore(context))
     }
+    factory {
+        val microsoftTokens = getOrNull<MicrosoftTokenSource>()
+        Upgrader(
+            get(),
+            get(),
+            CommonUpgrades.all(
+                database = get(),
+                encryption = get<KeyStoreEncryption>(),
+                vtodoCache = get(),
+                openTasksStatuses = {
+                    Upgrade_15_15_OpenTasksStatus(androidContext(), get(), get(), get())
+                        .readOpenTasksStatuses()
+                },
+                msalSubjects = { microsoftTokens?.subjectsByUsername() ?: emptyMap() },
+            ),
+        )
+    }
     factory<OkHttpClientFactory> {
         AndroidOkHttpClientFactory(
             context = androidContext(),
@@ -91,19 +168,18 @@ actual fun platformModule(): Module = module {
             serverEnvironment = get(),
             scope = get(),
             json = get(),
-            syncAdapters = get(),
+            syncAdapters = { get() },
         ).also { it.initialize() }
     }
     single<SubscriptionProvider> {
-        val tasksPreferences = get<TasksPreferences>()
-        EntitlementSubscriptionProvider(
+        val entitlement = EntitlementSubscriptionProvider(
             entitlement = get(),
-            debugPro = if (TasksBuildConfig.DEBUG) {
-                tasksPreferences.flow(TasksPreferences.debugPro, false)
-            } else {
-                flowOf(false)
-            },
+            debugPro = get<TasksPreferences>().debugProFlow,
         )
+        when (val store = getOrNull<StoreSubscriptionProvider>()) {
+            null -> entitlement
+            else -> CompositeSubscriptionProvider(listOf(store, entitlement))
+        }
     }
     factory { FileStorage(androidContext().filesDir.absolutePath) }
     factory {
@@ -128,3 +204,6 @@ actual fun platformModule(): Module = module {
     }
     factoryOf(::VtodoCache)
 }
+
+private fun notifiedKey(account: String, scope: String) =
+    booleanPreferencesKey("notified_oauth_error_${account}_$scope")

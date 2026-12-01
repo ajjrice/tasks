@@ -43,8 +43,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import co.touchlab.kermit.Logger
 import org.jetbrains.compose.resources.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import org.tasks.compose.edit.LocalTaskEditDependencies
 import org.tasks.themes.isDarkTheme
 import org.tasks.compose.PlatformBackHandler
 import org.tasks.compose.edit.AlarmsSection
@@ -54,12 +56,14 @@ import org.tasks.compose.edit.DescriptionRow
 import org.tasks.compose.edit.DiscardChangesDialog
 import org.tasks.compose.edit.DueDateRow
 import org.tasks.compose.edit.EditScreenSection
+import org.tasks.compose.edit.FloatingToolbarBottomMargin
 import org.tasks.compose.edit.ListPickerDialog
 import org.tasks.compose.edit.MoveIntoTaskPanel
 import org.tasks.compose.edit.MarkdownEditField
 import org.tasks.compose.edit.ParentBreadcrumb
 import org.tasks.compose.edit.PrioritySection
 import org.tasks.compose.edit.RecurrencePickerDialog
+import org.tasks.compose.edit.ProjectRulesRow
 import org.tasks.compose.edit.RepeatRow
 import org.tasks.compose.edit.StartDateRow
 import org.tasks.compose.edit.SubtasksSection
@@ -86,7 +90,6 @@ import org.tasks.data.entity.TagData
 import org.tasks.filters.CaldavFilter
 import org.tasks.filters.NavigationDrawerSubheader
 import org.tasks.reminders.ReminderControlSetViewModel
-import org.tasks.tags.TagPickerViewModel
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.noon
 import org.tasks.themes.TasksIcons
@@ -140,6 +143,7 @@ fun TaskEditScreen(
     onMoveIntoCommitted: (listUuid: String, targetId: Long, chain: List<Long>) -> Unit = { _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsState()
+    val dependencies = LocalTaskEditDependencies.current
     val currentOnClose by rememberUpdatedState(onClose)
     val log = remember { Logger.withTag("TaskEditScreen") }
     LaunchedEffect(viewModel) {
@@ -386,8 +390,9 @@ fun TaskEditScreen(
                     var showAlarmDateTimePicker by remember { mutableStateOf(false) }
                     var alarmToReplace by remember { mutableStateOf<Alarm?>(null) }
                     var pickerToken by remember { mutableStateOf(0) }
-                    val reminderViewModel = koinViewModel<ReminderControlSetViewModel>()
-                    val is24Hour = is24HourFormat()
+                    val reminderViewModel = viewModel { ReminderControlSetViewModel() }
+                    val is24Hour = dependencies.is24HourFormat
+                    val keyboardController = LocalSoftwareKeyboardController.current
                     val caldavDao = koinInject<CaldavDao>()
                     val taskSaver = koinInject<TaskSaver>()
                     val taskMover = koinInject<TaskMover>()
@@ -548,6 +553,7 @@ fun TaskEditScreen(
                             title = state.task.title.orEmpty(),
                             onTitleChange = viewModel::setTitle,
                             focusRequester = titleFocusRequester,
+                            dimmed = state.isBlocked,
                         )
                         sectionOrder.forEach { section ->
                             Spacer(modifier = Modifier.height(16.dp))
@@ -581,7 +587,7 @@ fun TaskEditScreen(
                                 iconTint = listTint,
                             )
                         }
-                        EditScreenSection.START_DATE ->
+                        EditScreenSection.START_DATE -> {
                         StartDateRow(
                             startDate = state.task.hideUntil,
                             selectedDay = state.startDay,
@@ -597,6 +603,12 @@ fun TaskEditScreen(
                                 showStartDatePicker = true
                             },
                         )
+                        // Project rules live with the scheduling attributes (spec O6)
+                        ProjectRulesRow(
+                            projectRules = state.task.projectRules,
+                            onProjectRulesChanged = viewModel::setProjectRules,
+                        )
+                        }
                         EditScreenSection.DUE_DATE ->
                         DueDateRow(
                             dueDate = state.task.dueDate,
@@ -783,9 +795,9 @@ fun TaskEditScreen(
                         )
                     }
                     if (showTagPicker) {
-                        val tagPickerViewModel = koinViewModel<TagPickerViewModel>(
-                            key = "tag-picker-$pickerToken",
-                        )
+                        val tagPickerViewModel = viewModel(key = "tag-picker-$pickerToken") {
+                            dependencies.createTagPickerViewModel()
+                        }
                         TagPickerDialog(
                             viewModel = tagPickerViewModel,
                             initialTags = state.tags,
@@ -901,9 +913,12 @@ private fun TitleField(
     onTitleChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    dimmed: Boolean = false,
 ) {
     val titleStyle = MaterialTheme.typography.headlineSmall.copy(
-        color = MaterialTheme.colorScheme.onSurface,
+        // Blocked tasks read grey in the list; match it here so the editor reflects the
+        // same verdict the completion guard applies (TaskRow's outline colour).
+        color = if (dimmed) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.01).sp,
     )

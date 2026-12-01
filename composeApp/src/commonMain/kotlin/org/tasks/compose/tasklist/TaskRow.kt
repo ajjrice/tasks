@@ -193,7 +193,7 @@ internal fun TaskRow(
                     // No custom error background anymore: a doomed row is a disabled item, so
                     // match the M3 disabled content colour.
                     doomed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    task.isCompleted || task.task.isHidden ->
+                    task.isCompleted || task.task.isHidden || task.isBlocked ->
                         MaterialTheme.colorScheme.outline
                     else -> MaterialTheme.colorScheme.onSurface
                 }
@@ -210,11 +210,12 @@ internal fun TaskRow(
                             },
                         ),
                     ),
-                    components = if (style.showFullTitle) {
-                        markdownComponents()
-                    } else {
-                        singleLineTitleComponents()
-                    },
+                    // Titles WRAP UP TO TWO LINES (Alex whole-app tweak 2026-11-29):
+                    // a long title wraps instead of clamping to one truncated line,
+                    // and the second line carries the ellipsis. Both the plain and
+                    // the "Full task title" paths use the same clamp; the option now
+                    // only controls title shortening (titleContent), not line count.
+                    components = clampedTitleComponents(titleColor),
                     animations = markdownAnimations(animateTextSize = { this }),
                     modifier = Modifier.weight(1f),
                 )
@@ -224,11 +225,23 @@ internal fun TaskRow(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = style.detailFontSizeSp.sp,
                         ),
-                        color = if (isOverdue) MaterialTheme.colorScheme.error
+                        color = if (isOverdue && !task.isBlocked) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.padding(start = 8.dp),
                     )
+                }
+                // Subtask count chip joins the title line, right-justified, matching
+                // the edit pane's placement (was: first chip of the below-title ChipGroup).
+                if (task.hasChildren() && style.subtaskChips) {
+                    Row(modifier = Modifier.padding(start = 8.dp)) {
+                        SubtaskChip(
+                            collapsed = task.isCollapsed,
+                            children = task.chipCount,
+                            onClick = onToggleSubtasks,
+                            enabled = !doomed,
+                        )
+                    }
                 }
             }
             if (!task.notes.isNullOrBlank() && style.showDescription) {
@@ -237,7 +250,7 @@ internal fun TaskRow(
                 val lines = content.lines()
                 val hasMore = lines.size > 2
                 val mdColors = markdownColor(
-                    text = if (task.task.isHidden) {
+                    text = if (task.task.isHidden || task.isBlocked) {
                         MaterialTheme.colorScheme.outline
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,21 +304,12 @@ internal fun TaskRow(
                 ?.mapNotNull { chipDataProvider.getTag(it) }
                 ?.sortedBy { it.title }
                 ?: emptyList()
-            val hasChips = (task.hasChildren() && style.subtaskChips)
-                    || (showStartDate && style.startDateChips)
+            val hasChips = (showStartDate && style.startDateChips)
                     || (showPlace && style.placeChips)
                     || (showList && style.listChips)
                     || (tags.isNotEmpty() && style.tagChips)
             if (hasChips) {
                 ChipGroup(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                    if (task.hasChildren() && style.subtaskChips) {
-                        SubtaskChip(
-                            collapsed = task.isCollapsed,
-                            children = task.chipCount,
-                            onClick = onToggleSubtasks,
-                            enabled = !doomed,
-                        )
-                    }
                     if (showStartDate && style.startDateChips) {
                         StartDateChip(
                             sortGroup = task.sortGroup,
@@ -354,12 +358,20 @@ internal fun TaskRow(
 }
 
 /**
- * Markdown components that clamp the title to a single line with an
- * ellipsis, mirroring the native task list (singleLine=true,
- * ellipsize=end) while the "Full task title" option is off. Inline markdown
- * formatting is preserved; only the line count is capped.
+ * Markdown components wrapping task titles to AT MOST TWO lines with an ellipsis
+ * on overflow (whole-app tweak 2026-11-29): long titles wrap over up to two lines
+ * rather than clamping to one truncated line or growing unbounded. Inline
+ * markdown formatting is preserved; only the line count is capped.
+ *
+ * [titleColor] must be threaded through explicitly: this custom paragraph
+ * component REPLACES the library's renderer, which applies `MarkdownColors.text`
+ * to its own `Text`. Without the colour parameter here, completed/unstarted
+ * titles silently fall back to `LocalContentColor` (black) and the grey-out
+ * branch in [titleColor] never reaches the screen (regression found 2026-11-29;
+ * span styles from the annotator — links, code — still override the colour for
+ * those elements, matching the library's own layering).
  */
-internal fun singleLineTitleComponents(): MarkdownComponents = markdownComponents(
+internal fun clampedTitleComponents(titleColor: Color): MarkdownComponents = markdownComponents(
     paragraph = { model ->
         val styledText = buildAnnotatedString {
             pushStyle(model.typography.paragraph.toSpanStyle())
@@ -372,8 +384,9 @@ internal fun singleLineTitleComponents(): MarkdownComponents = markdownComponent
         }
         Text(
             text = styledText,
+            color = titleColor,
             style = model.typography.paragraph,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     },

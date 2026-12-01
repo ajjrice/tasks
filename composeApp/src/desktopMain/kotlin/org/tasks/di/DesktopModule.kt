@@ -7,14 +7,12 @@ import at.bitfire.cert4android.DesktopUserDecisionRegistry
 import com.todoroo.astrid.alarms.AlarmService
 import com.todoroo.astrid.service.CommonUpgrades
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.tasks.PlatformConfiguration
-import org.tasks.TasksBuildConfig
 import org.tasks.analytics.PostHogReporting
 import org.tasks.analytics.Reporting
 import org.tasks.api.ApiListManager
@@ -25,16 +23,19 @@ import org.tasks.api.DatabaseApiTaskFactory
 import org.tasks.api.ListManager
 import org.tasks.auth.DesktopOAuthFlow
 import org.tasks.auth.DesktopSignInHandler
+import org.tasks.auth.LoopbackRedirect
 import org.tasks.auth.OAuthFlow
 import org.tasks.auth.SignInHandler
-import org.tasks.auth.TasksOAuthClient
 import org.tasks.billing.BillingProvider
 import org.tasks.billing.PurchaseEntitlement
 import org.tasks.billing.DesktopLinkClient
 import org.tasks.billing.DesktopLinkClientImpl
 import org.tasks.billing.EntitlementSubscriptionProvider
+import org.tasks.billing.debugProFlow
+import org.tasks.billing.GitHubSponsorApp
 import org.tasks.billing.GitHubSponsorClient
-import org.tasks.billing.GitHubSponsorClientImpl
+import org.tasks.billing.GitHubSponsorVerifier
+import org.tasks.billing.GitHubSponsorOAuthClient
 import org.tasks.billing.SubscriptionProvider
 import org.tasks.caldav.FileStorage
 import org.tasks.caldav.VtodoCache
@@ -42,13 +43,18 @@ import org.tasks.data.TaskCreator
 import org.tasks.data.db.CommonMigrations
 import org.tasks.data.db.Database
 import org.tasks.data.db.setBundledDriver
+import org.tasks.data.dao.CaldavDao
 import org.tasks.etebase.EtebaseClientProvider
+import org.tasks.googleapis.GoogleTasksCredentials
+import org.tasks.googleapis.GoogleTasksCredentialsProvider
 import org.tasks.extensions.supportsSystemNotificationSettings
 import org.tasks.fcm.FcmTokenProvider
 import org.tasks.http.DesktopOkHttpClientFactory
 import org.tasks.http.KtorClientFactory
 import org.tasks.http.OkHttpClientFactory
-import org.tasks.http.toKtor
+import org.tasks.auth.oauthClient
+import org.tasks.http.DesktopCookieStorage
+import org.tasks.auth.OAuthTokenStore
 import org.tasks.kmp.JvmBuildConfig
 import org.tasks.kmp.createDataStore
 import org.tasks.kmp.dataStoreFileName
@@ -65,7 +71,6 @@ import org.tasks.notifications.NucleusMacNotifications
 import org.tasks.notifications.NucleusWindowsNotifications
 import org.tasks.notifications.notificationSessionToken
 import org.tasks.opentasks.OpenTasksSyncer
-import org.tasks.preferences.InstallId
 import org.tasks.preferences.TasksPreferences
 import org.tasks.security.DesktopKeyProvider
 import org.tasks.security.KeyStoreEncryption
@@ -74,9 +79,9 @@ import org.tasks.service.TaskCleanup
 import org.tasks.service.Upgrader
 import org.tasks.sse.SseClient
 import org.tasks.sse.SseTokenProvider
-import org.tasks.sync.microsoft.DesktopMicrosoftClientProvider
+import org.tasks.sync.microsoft.OkHttpMicrosoftClientProvider
 import org.tasks.sync.microsoft.MicrosoftClientProvider
-import org.tasks.sync.microsoft.MicrosoftSynchronizer
+import org.tasks.sync.microsoft.asMicrosoftTokenSource
 import java.io.File
 
 internal val appName: String =
@@ -180,6 +185,7 @@ actual fun platformModule(): Module = module {
         PlatformConfiguration(
             versionCode = JvmBuildConfig.VERSION_CODE,
             billingProvider = BillingProvider.STRIPE,
+            supportsPlayLinkRestore = true,
             thirdPartySyncRequiresPro = true,
             supportsCaldav = true,
             supportsEteSync = true,
@@ -211,40 +217,22 @@ actual fun platformModule(): Module = module {
         )
     }
     factory<OAuthFlow> {
-        val httpClient = kotlinx.coroutines.runBlocking {
-            get<OkHttpClientFactory>().newClient(foreground = true)
-        }
         DesktopOAuthFlow(
-            oauthClient = TasksOAuthClient(httpClient.toKtor()),
+            oauthClient = get<OkHttpClientFactory>().oauthClient(foreground = true),
             serverEnvironment = get(),
         )
     }
-    factoryOf(::DesktopSignInHandler) bind SignInHandler::class
+    factoryOf(::DesktopSignInHandler) {
+        qualifier = PlatformSignInHandler
+    } bind SignInHandler::class
     single<MicrosoftClientProvider> {
-        DesktopMicrosoftClientProvider(
-            encryption = get(),
-            caldavDao = get(),
+        val encryption = get<KeyStoreEncryption>()
+        val caldavDao = get<CaldavDao>()
+        OkHttpMicrosoftClientProvider(
             okHttpClientFactory = get(),
-            cookieDir = cookieDir,
-        )
-    }
-    factory {
-        val taskCreator = TaskCreator()
-        MicrosoftSynchronizer(
-            caldavDao = get(),
-            taskDao = get(),
-            dirtyDao = get(),
-            taskSaver = get(),
-            refreshBroadcaster = get(),
-            taskDeleter = get(),
-            reporting = get(),
-            clientProvider = get(),
-            tagDao = get(),
-            tagDataDao = get(),
-            appPreferences = get(),
-            vtodoCache = get(),
-            createTask = { taskCreator.createBlankTask() },
-            setDefaultList = { },
+            caldavDao = caldavDao,
+            tokens = OAuthTokenStore(encryption, caldavDao, get()).asMicrosoftTokenSource(),
+            cookiesStorage = { DesktopCookieStorage.forKey(cookieDir, it, encryption) },
         )
     }
     factory {
@@ -261,10 +249,18 @@ actual fun platformModule(): Module = module {
         DatabaseApiTaskFactory(
             taskDao = get(),
             caldavDao = get(),
+            googleTaskDao = get(),
             taskCreator = TaskCreator(),
             taskSaver = get(),
             defaultListProvider = get(),
-            appPreferences = get(),
+        )
+    }
+    single<GoogleTasksCredentialsProvider> {
+        GoogleTasksCredentials(
+            encryption = get<KeyStoreEncryption>(),
+            proxyAuthProvider = get(),
+            caldavDao = get(),
+            oauthClient = get(),
         )
     }
     single<ListManager> {
@@ -276,13 +272,7 @@ actual fun platformModule(): Module = module {
             microsoftClientProvider = get(),
             gtasksInvoker = { account ->
                 org.tasks.googleapis.GtasksInvoker(
-                    org.tasks.googleapis.GoogleTasksCredentialsAdapter(
-                        account = account,
-                        encryption = get(),
-                        proxyAuthProvider = get(),
-                        caldavDao = get(),
-                        oauthClient = get(),
-                    )
+                    get<GoogleTasksCredentialsProvider>().adapter(account)
                 )
             },
         )
@@ -344,7 +334,7 @@ actual fun platformModule(): Module = module {
         val dataStoreFile = File(dataDir, dataStoreFileName)
         TasksPreferences(createDataStore { dataStoreFile.absolutePath })
     }
-    factory { Upgrader(get(), CommonUpgrades.all(get())) }
+    factory { Upgrader(get(), get(), CommonUpgrades.all(get(), get<KeyStoreEncryption>(), get())) }
     factory {
         FileStorage(dataDir.absolutePath)
     }
@@ -378,18 +368,13 @@ actual fun platformModule(): Module = module {
             serverEnvironment = get(),
             scope = get(),
             json = get(),
-            syncAdapters = get(),
+            syncAdapters = { get() },
         ).also { it.initialize() }
     }
     single<SubscriptionProvider> {
-        val tasksPreferences: TasksPreferences = get()
         EntitlementSubscriptionProvider(
             entitlement = get(),
-            debugPro = if (TasksBuildConfig.DEBUG) {
-                tasksPreferences.flow(TasksPreferences.debugPro, false)
-            } else {
-                flowOf(false)
-            },
+            debugPro = get<TasksPreferences>().debugProFlow,
             googleAndMicrosoftRequirePro = true,
             verifyBeforeSync = true,
         )
@@ -403,12 +388,9 @@ actual fun platformModule(): Module = module {
         )
     }
     single<GitHubSponsorClient> {
-        GitHubSponsorClientImpl(
-            httpClientFactory = get(),
-            serverEnvironment = get(),
-            purchaseEntitlement = get(),
-            json = get(),
-            installId = { get<InstallId>().get() },
+        GitHubSponsorOAuthClient(
+            verify = get<GitHubSponsorVerifier>()::verify,
+            redirect = LoopbackRedirect(path = GitHubSponsorApp.LOOPBACK_PATH),
         )
     }
     single { SseTokenProvider(get()) } bind FcmTokenProvider::class

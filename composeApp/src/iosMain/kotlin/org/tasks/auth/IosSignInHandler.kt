@@ -1,11 +1,13 @@
 package org.tasks.auth
 
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import org.tasks.analytics.Reporting
 import org.tasks.caldav.CaldavClientFactory
 import org.tasks.compose.accounts.Platform
 import org.tasks.data.dao.CaldavDao
 import org.tasks.fcm.PushTokenManager
-import org.tasks.http.HttpException
 import org.tasks.security.Encryption
 
 class IosSignInHandler(
@@ -16,14 +18,21 @@ class IosSignInHandler(
     private val caldavClientFactory: CaldavClientFactory,
     private val pushTokenManager: PushTokenManager,
     private val purchaseClaim: PurchaseClaim,
+    private val reporting: Reporting,
 ) : SignInHandler {
-    override suspend fun signIn(platform: Platform, provider: OAuthProvider?, openUrl: (String) -> Unit) {
+    override suspend fun signIn(
+        platform: Platform,
+        provider: OAuthProvider?,
+        loginHint: String?,
+        onAuthorized: () -> Unit,
+    ) {
         val oauthProvider = provider ?: when (platform) {
             Platform.TASKS_ORG -> OAuthProvider.GOOGLE
             else -> throw UnsupportedOperationException("$platform not supported on iOS")
         }
-        val result = oauthFlow.signIn(oauthProvider)
-        val account = try {
+        val result = oauthFlow.signIn(oauthProvider, loginHint = loginHint)
+        onAuthorized()
+        withContext(NonCancellable) {
             setupTasksAccount(
                 oauthResult = result,
                 issuer = oauthProvider.issuer,
@@ -32,12 +41,10 @@ class IosSignInHandler(
                 encryption = encryption,
                 provider = caldavClientFactory,
                 purchaseClaim = purchaseClaim,
+                pushTokenManager = pushTokenManager,
+                analytics = reporting,
             )
-        } catch (e: HttpException) {
-            if (e.code == 402) throw PaymentRequiredException()
-            throw e
         }
-        pushTokenManager.registerTokenForAccount(account)
         Logger.i("IosSignInHandler") { "Account created successfully" }
     }
 }

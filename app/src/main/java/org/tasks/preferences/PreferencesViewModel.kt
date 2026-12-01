@@ -1,5 +1,6 @@
 package org.tasks.preferences
 
+import org.tasks.data.dao.tasksOrgAccount
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -29,11 +30,10 @@ import javax.inject.Inject
 class PreferencesViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferences: Preferences,
-    invokers: InvokerFactory,
+    private val invokers: InvokerFactory,
     private val googleAccountManager: GoogleAccountManager,
     private val caldavDao: CaldavDao,
 ) : ViewModel() {
-    private val driveInvoker = invokers.getDriveInvoker()
     val lastBackup = MutableLiveData<Long?>()
     val lastDriveBackup = MutableLiveData<Long?>()
     val lastAndroidBackup = MutableLiveData<Long>()
@@ -75,7 +75,7 @@ class PreferencesViewModel @Inject constructor(
         }
 
     suspend fun tasksAccount(): CaldavAccount? =
-        caldavDao.getAccounts(CaldavAccount.TYPE_TASKS).firstOrNull()
+        caldavDao.tasksOrgAccount()
 
     fun updateDriveBackup() = viewModelScope.launch {
         if (driveAccount.isNullOrBlank()) {
@@ -87,7 +87,7 @@ class PreferencesViewModel @Inject constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?.let {
                     try {
-                        driveInvoker.getFilesByPrefix(it, "auto.", "user.")
+                        invokers.getDriveInvoker().getFilesByPrefix(it, "auto.", "user.")
                                 .firstOrNull()
                                 ?.let(BackupConstants::getTimestamp)
                     } catch (e: Exception) {

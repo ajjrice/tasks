@@ -13,6 +13,10 @@ sealed class DrawerItem {
         val count: Int = 0,
         val shareCount: Int = 0,
         val selected: Boolean = false,
+        // Split-screen (SPEC-split-screen-lists.md): true while this filter is the *secondary*
+        // split pane's filter. Distinct from [selected] (the primary list) so the drawer can
+        // mark both panes of an active split.
+        val splitSelected: Boolean = false,
         val filter: org.tasks.filters.Filter,
     ) : DrawerItem() {
         override fun key() = filter.key()

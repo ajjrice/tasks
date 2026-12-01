@@ -35,8 +35,8 @@ class TaskCompleterTest : DatabaseTest() {
         soundPlayer = mock(),
     )
 
-    private suspend fun newTask(title: String, parent: Long = 0, completedAt: Long = 0): Task {
-        val task = Task(title = title, parent = parent, completionDate = completedAt)
+    private suspend fun newTask(title: String, parent: Long = 0, completedAt: Long = 0, projectRules: String = ""): Task {
+        val task = Task(title = title, parent = parent, completionDate = completedAt, projectRules = projectRules)
         taskDao.createNew(task)
         return task
     }
@@ -135,6 +135,100 @@ class TaskCompleterTest : DatabaseTest() {
 
         assertFalse(taskDao.fetch(b.id)!!.isCompleted)
         assertEquals(untouched, completionOf(elsewhere))
+    }
+
+    @Test
+    fun aDependentProjectRefusesCompletionWhileSubtasksAreOpen() = runBlocking {
+        val project = newTask("project", projectRules = "children")
+        val open = newTask("open", parent = project.id)
+        newTask("done", parent = project.id, completedAt = EARLIER)
+
+        val result = completer.setComplete(project, true)
+
+        assertEquals(CompletionResult.BlockedBySubtasks(project.id, listOf(open.id)), result)
+        assertEquals(0L, completionOf(project))
+    }
+
+    @Test
+    fun aDependentProjectCompletesOnceEverySubtaskIsDone() = runBlocking {
+        val project = newTask("project", projectRules = "children")
+        newTask("c1", parent = project.id, completedAt = EARLIER)
+        val open = newTask("c2", parent = project.id)
+
+        completer.setComplete(open, true)
+        val result = completer.setComplete(taskDao.fetch(project.id)!!, true)
+
+        assertEquals(CompletionResult.Applied, result)
+        assertTrue(completionOf(project) > 0)
+    }
+
+    @Test
+    fun aProjectWithoutTheRuleCompletesOverOpenSubtasks() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        newTask("open", parent = project.id)
+
+        val result = completer.setComplete(project, true)
+
+        assertEquals(CompletionResult.Applied, result)
+        assertTrue(completionOf(project) > 0)
+    }
+
+    @Test
+    fun aLaterChildOfASequentialProjectRefusesOutOfTurnCompletion() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        newTask("leader", parent = project.id)
+        val later = newTask("later", parent = project.id)
+
+        val result = completer.setComplete(later, true)
+
+        assertEquals(CompletionResult.BlockedBySequence(later.id), result)
+        assertEquals(0L, completionOf(later))
+    }
+
+    @Test
+    fun aDescendantBehindASequentialGateRefusesCompletion() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        val leader = newTask("leader", parent = project.id)
+        val gated = newTask("gated", parent = project.id)
+        val sub = newTask("sub", parent = gated.id)
+
+        assertEquals(CompletionResult.BlockedBySequence(sub.id), completer.setComplete(sub, true))
+
+        // Once the gate opens, the subtree works again.
+        assertEquals(CompletionResult.Applied, completer.setComplete(leader, true, includeChildren = false))
+        assertEquals(CompletionResult.Applied, completer.setComplete(sub, true, includeChildren = false))
+    }
+
+    @Test
+    fun theLeaderOfASequentialProjectCompletesFreely() = runBlocking {
+        val project = newTask("project", projectRules = "sequential")
+        val leader = newTask("leader", parent = project.id)
+        newTask("later", parent = project.id)
+
+        assertEquals(CompletionResult.Applied, completer.setComplete(leader, true))
+        assertTrue(completionOf(leader) > 0)
+    }
+
+    @Test
+    fun unCompletingADependentProjectIsAlwaysAllowed() = runBlocking {
+        val project = newTask("project", projectRules = "children", completedAt = EARLIER)
+        newTask("open", parent = project.id)
+
+        val result = completer.setComplete(taskDao.fetch(project.id)!!, false)
+
+        assertEquals(CompletionResult.Applied, result)
+        assertEquals(0L, completionOf(project))
+    }
+
+    @Test
+    fun grandchildrenDoNotBlockTheDependentProject() = runBlocking {
+        val project = newTask("project", projectRules = "children")
+        val child = newTask("child", parent = project.id, completedAt = EARLIER)
+        newTask("grandchild", parent = child.id)
+
+        val result = completer.setComplete(taskDao.fetch(project.id)!!, true)
+
+        assertEquals(CompletionResult.Applied, result)
     }
 
     companion object {

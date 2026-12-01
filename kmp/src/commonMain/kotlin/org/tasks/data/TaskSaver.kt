@@ -124,4 +124,9 @@ class TaskSaver(
         taskDao.setCollapsed(preferences, filter, collapsed)
         refreshBroadcaster.broadcastRefresh()
     }
+
+    suspend fun setCollapsedToLevel(preferences: QueryPreferences, filter: Filter, level: Int) {
+        taskDao.setCollapsedToLevel(preferences, filter, level)
+        refreshBroadcaster.broadcastRefresh()
+    }
 }

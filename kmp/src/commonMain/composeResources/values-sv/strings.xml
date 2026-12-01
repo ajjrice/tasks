@@ -102,7 +102,6 @@
     <string name="display_name">Visningsnamn</string>
     <string name="price_per_month_with_currency">%1$s/månad</string>
     <string name="price_per_year_with_currency">%1$s/år</string>
-    <string name="donate_nag">Överväg att stödja oss med en donation!</string>
     <string name="manage_subscription">Hantera prenumeration</string>
     <string name="button_unsubscribe">Avsluta prenumerationen</string>
     <string name="local_lists">Lokala listor</string>
@@ -150,10 +149,6 @@
     <string name="discard_changes">Kassera ändringarna?</string>
     <string name="discard">Kassera</string>
     <string name="delete">Ta bort</string>
-    <plurals name="list_count">
-        <item quantity="one">%1$d lista</item>
-        <item quantity="other">%1$d listor</item>
-    </plurals>
     <string name="caldav_server_other">Annan server</string>
     <string name="caldav_server_type">Servertyp</string>
     <string name="caldav_server_unknown">Okänd</string>
@@ -165,7 +160,6 @@
     <string name="url_invalid_scheme">Måste börja med http(s)://</string>
     <string name="url_required">URL krävs</string>
     <string name="username_required">Användarnamn krävs</string>
-    <string name="etesync_account_description">Kräver ett konto hos EteSync.com eller en egen värdserver</string>
     <string name="show_advanced_settings">Visa avancerade inställningar</string>
     <string name="app_settings">Appinställningar</string>
     <string name="whats_new">Nyheter</string>
@@ -208,7 +202,6 @@
     <string name="supporter_summary">%1$s • Tack!</string>
     <string name="sign_in_to_connect">Logga in för att ansluta ditt Tasks.org-konto</string>
     <string name="guest">Gäst</string>
-    <string name="donate">Donera</string>
     <string name="email_to_task">E-post till uppgift</string>
     <string name="email_to_task_address">Din e-postadress</string>
     <string name="email_to_task_calendar">Mållista</string>
@@ -227,13 +220,11 @@
     <string name="caldav_server_synology_calendar">Synology Calendar</string>
     <string name="caldav_server_mailbox_org">Mailbox.org</string>
     <string name="link_desktop_description">Lås upp skrivbordsappen med din Google Play-prenumeration</string>
-    <string name="link_desktop_instructions">Öppna Tasks.org-skrivbordsappen och gå till Lägg till konto för att se QR-koden. Tryck sedan på knappen nedan för att skanna den.</string>
     <string name="link_desktop_step_1">Öppna Tasks.org-skrivbordsappen</string>
     <string name="link_desktop_step_2">Klicka på ”%1$s” och välj ”%2$s”</string>
     <string name="link_desktop_step_3">Välj ”%1$s”</string>
     <string name="scan_qr_code">Skanna QR-koden</string>
     <string name="link_desktop_success">Skrivbordsappen har länkats!</string>
-    <string name="link_desktop_error">Det gick inte att länka skrivbordsappen. Försök igen.</string>
     <string name="unlock_pro_scan_heading">Skanna QR-koden i Tasks.org Android-appen</string>
     <string name="unlock_pro_step_1">Öppna Tasks.org på din telefon</string>
     <string name="unlock_pro_step_2">Tryck på ”%1$s” och sedan på ”%2$s”</string>
@@ -247,12 +238,10 @@
     <string name="error_no_sponsorship">Inget sponsorskap hittades</string>
     <string name="error_sponsorship_delay">Nya sponsorskap kanske inte är tillgängliga direkt. Försök igen om några minuter.</string>
     <string name="error_contact_support">Kontakta %1$s om problemet kvarstår.</string>
-    <string name="sponsor_on_github">Bli sponsor på GitHub</string>
     <string name="unlock_pro_opening_browser">Öppnar webbläsaren…</string>
     <string name="google_play_subscription">Google Play-prenumeration</string>
     <string name="github_sponsorship">GitHub-sponsorskap</string>
     <string name="error_github_verification_failed">Verifieringen misslyckades. Försök igen.</string>
-    <string name="pricing_subtitle">Kostnadsfri programvara med öppen källkod. Prenumerationer stöder utvecklingen och låser upp fler funktioner.</string>
     <string name="pricing_cloud_description">Lås upp alla appfunktioner och synkronisera med Tasks.org Cloud.</string>
     <string name="pricing_from">Från %1$s</string>
     <string name="pricing_nyp_description">Välj ditt eget prenumerationspris och lås upp alla appfunktioner.</string>
@@ -261,15 +250,11 @@
     <string name="monthly">Månadsvis</string>
     <string name="restore_purchases">Återställ köp</string>
     <string name="pricing_cloud_monthly_note">Faktureras månadsvis</string>
-    <string name="pricing_cloud_feature_1">Direkt synkronisering mellan Android och dator</string>
     <string name="pricing_cloud_feature_2">Dela listor med vänner och familj</string>
     <string name="pricing_cloud_feature_3">E-post till uppgift med en privat inkorg</string>
-    <string name="pricing_cloud_feature_4">Anslut till Apple-påminnelser på iOS</string>
     <string name="pricing_nyp_feature_1">Anpassade teman och ikoner</string>
     <string name="pricing_nyp_feature_2">Synkronisering via egen server med CalDAV och EteSync</string>
     <string name="pricing_nyp_feature_3">Stöd utvecklingen av fri programvara</string>
-    <string name="pricing_subscribe_google_play">Prenumerera på Google Play</string>
-    <string name="already_subscribed">Redan prenumerant?</string>
     <string name="sign_in_subtitle">Redan prenumerant eller inbjuden gäst?</string>
     <string name="upgrade_subscription_banner">Tack för ditt stöd! Uppgradera din prenumeration för att aktivera Tasks.org-molnsynkronisering.</string>
     <string name="blog_notifications">Bloggaviseringar</string>
@@ -570,7 +555,6 @@
     <string name="add_tag">Lägg till etikett</string>
     <string name="google_tasks_permission_not_granted">Behörighet till Google Tasks beviljades inte. Logga in igen och ge Google Tasks åtkomst på samtyckesskärmen.</string>
     <string name="cloud_onboarding_welcome_title">Välkommen till Tasks.org Cloud</string>
-    <string name="cloud_onboarding_welcome_body">Logga in med Google för att skapa ditt Tasks.org Cloud-konto</string>
     <string name="cloud_onboarding_not_now">Inte nu</string>
     <string name="cloud_onboarding_faq_title">Vanliga frågor</string>
     <string name="cloud_onboarding_create_list_title">Kom igång</string>
@@ -617,4 +601,6 @@
     <string name="mcp_copy">Kopiera</string>
     <string name="new_filter">Skapa ett nytt filter</string>
     <string name="subscription_required">Prenumeration krävs</string>
+    <string name="upgrade_blurb_1">Hej! Jag heter Alex. Jag är den oberoende utvecklaren bakom Tasks.org</string>
+    <string name="upgrade_blurb_2">Jag har ägnat tusentals timmar åt Tasks.org och publicerar all källkod fritt på nätet. Vissa funktioner kräver en prenumeration för att stödja mitt arbete.</string>
 </resources>

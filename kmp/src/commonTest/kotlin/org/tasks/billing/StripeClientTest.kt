@@ -90,9 +90,9 @@ class StripeClientTest {
         assertEquals("https://caldav.example.com/stripe/prices", requests[0].url.toString())
         assertEquals(
             listOf(
-                StripePrice("pri_01", "monthly_01", 100, "USD", "month", false),
-                StripePrice("pri_03", "monthly_03", 300, "USD", "month", true),
-                StripePrice("pri_30", "annual_30", 3000, "USD", "year", true),
+                BillingOption("pri_01", "monthly_01", 100, "USD", "month", false),
+                BillingOption("pri_03", "monthly_03", 300, "USD", "month", true),
+                BillingOption("pri_30", "annual_30", 3000, "USD", "year", true),
             ),
             prices,
         )
@@ -380,6 +380,50 @@ class StripeClientTest {
     }
 
     @Test
+    fun aRefusalCanCarryTheReceiptForTheSubscriptionTheyNowHave() = runTest {
+        respondWith(
+            HttpStatusCode.Conflict,
+            """{"error":"subscription_exists","product":"annual_30","status":"active",""" +
+                """"purchase_jwt":"jwt","sku":"annual_30","formatted_price":"${'$'}29.99"}""",
+        )
+
+        assertEquals(
+            StripeCheckout.SubscriptionExists(
+                product = "annual_30",
+                receipt = StripeReceipt("jwt", "annual_30", "${'$'}29.99"),
+            ),
+            client().createCheckout(null, purchaseJwt = "last-years-receipt"),
+        )
+    }
+
+    @Test
+    fun anAccountHoldingAnotherCustomerIsNotARefusalToSellAround() = runTest {
+        respondWith(HttpStatusCode.Conflict, """{"error":"already_linked"}""")
+
+        assertEquals(StripeCheckout.AccountLinkConflict, client().createCheckout(null))
+    }
+
+    @Test
+    fun aCustomerHeldByAnotherAccountNamesThatAccount() = runTest {
+        respondWith(
+            HttpStatusCode.Conflict,
+            """{"error":"stripe_account_in_use","existing_account":"a***@example.com"}""",
+        )
+
+        assertEquals(
+            StripeCheckout.AccountInUse("a***@example.com"),
+            client().createCheckout(null),
+        )
+    }
+
+    @Test
+    fun aConflictingAccountWithNoAddressToMaskNamesNobody() = runTest {
+        respondWith(HttpStatusCode.Conflict, """{"error":"stripe_account_in_use"}""")
+
+        assertEquals(StripeCheckout.AccountInUse(""), client().createCheckout(null))
+    }
+
+    @Test
     fun treatsAnUnnamedConflictAsAnExistingSubscription() = runTest {
         respondWith(HttpStatusCode.Conflict, """{"error":"something_else"}""")
 
@@ -428,6 +472,27 @@ class StripeClientTest {
 
         respondWith(HttpStatusCode.InternalServerError, "")
         assertEquals(StripeChange.Failed, client().changePlan("pri_03"))
+    }
+
+    @Test
+    fun aRefusedProrationIsTheirCardRatherThanAnOutage() = runTest {
+        respondWith(HttpStatusCode.PaymentRequired, """{"error":"card_declined"}""")
+
+        assertEquals(StripeChange.CardDeclined, client().changePlan("pri_03"))
+    }
+
+    @Test
+    fun aChangeSaysWhenItTookBackACancellation() = runTest {
+        respondWith(
+            HttpStatusCode.OK,
+            """{"changed":true,"entitles":true,"resumed":true,""" +
+                """"subscription":{"product":"annual_30"}}""",
+        )
+
+        assertEquals(
+            StripeChange.Changed(entitles = true, resumed = true),
+            client().changePlan("pri_30", "jwt-1"),
+        )
     }
 
     @Test
@@ -593,6 +658,7 @@ class StripeClientTest {
             StripeRestore.Restored(
                 StripePurchase("jwt", "rt", "monthly_03"),
                 covered = false,
+                isActive = false,
             ),
             client().verifyRestoreCode("alice@example.com", "123456"),
         )
@@ -609,6 +675,52 @@ class StripeClientTest {
         val result = client().verifyRestoreCode("alice@example.com", "123456")
 
         assertTrue((result as StripeRestore.Restored).covered)
+    }
+
+    @Test
+    fun aRestoreSaysWhenTheSubscriptionItFoundEnded() = runTest {
+        respondWith(
+            HttpStatusCode.OK,
+            """{"restored":"customer","purchase_jwt":"jwt","refresh_token":"rt",""" +
+                """"sku":"monthly_03","formatted_price":"${'$'}2.99","subscription":""" +
+                """{"status":"canceled","isActive":false,"expires":1735000000000,""" +
+                """"cancel_at_period_end":true}}""",
+        )
+
+        val result = client().verifyRestoreCode("alice@example.com", "123456")
+            as StripeRestore.Restored
+
+        assertEquals(1735000000000L, result.terms?.expires)
+        assertEquals(true, result.terms?.cancelAtPeriodEnd)
+    }
+
+    @Test
+    fun anAddressThatHasBoughtNothingIsNotAnExpiredSubscription() = runTest {
+        respondWith(HttpStatusCode.PaymentRequired, """{"error":"nothing_to_restore"}""")
+
+        assertEquals(
+            StripeRestore.NothingToRestore,
+            client().verifyRestoreCode("alice@example.com", "123456"),
+        )
+    }
+
+    @Test
+    fun aRestoreCarriesTheCreditAndTheTrialDate() = runTest {
+        respondWith(
+            HttpStatusCode.OK,
+            """{"restored":"customer","purchase_jwt":"jwt","refresh_token":"rt",""" +
+                """"credit_cents":900,"credit_currency":"EUR",""" +
+                """"subscription":{"status":"canceled","isActive":false,"trial_end":1000}}""",
+        )
+
+        val result = client().verifyRestoreCode("alice@example.com", "123456")
+            as StripeRestore.Restored
+
+        assertEquals(900, result.terms?.creditCents)
+        assertEquals("EUR", result.terms?.creditCurrency)
+        assertEquals("canceled", result.terms?.status)
+        assertEquals(1000L, result.terms?.trialEnd)
+        assertEquals(false, result.isActive)
     }
 
     @Test

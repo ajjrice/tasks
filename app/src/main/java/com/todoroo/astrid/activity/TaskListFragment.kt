@@ -72,6 +72,7 @@ import com.todoroo.andlib.utility.AndroidUtilities
 import com.todoroo.astrid.adapter.TaskAdapter
 import com.todoroo.astrid.adapter.TaskAdapterProvider
 import com.todoroo.astrid.api.AstridApiConstants.EXTRAS_OLD_DUE_DATE
+import com.todoroo.astrid.api.AstridApiConstants.EXTRAS_OLD_STATUS
 import com.todoroo.astrid.api.AstridApiConstants.EXTRAS_TASK_ID
 import com.todoroo.astrid.repeats.RepeatTaskHelper
 import com.todoroo.astrid.service.TaskCreator
@@ -90,14 +91,12 @@ import kotlinx.coroutines.withContext
 import org.tasks.LocalBroadcastManager
 import org.tasks.R
 import org.tasks.ShortcutManager
-import org.tasks.TasksApplication
 import org.tasks.TasksUrls
 import org.tasks.activities.FilterSettingsActivity
 import org.tasks.activities.PlaceSettingsActivity
 import org.tasks.activities.TagSettingsActivity
 import org.tasks.analytics.Firebase
 import org.tasks.billing.PurchaseActivity
-import org.tasks.billing.PurchaseActivityViewModel
 import org.tasks.caldav.BaseCaldavCalendarSettingsActivity
 import org.tasks.caldav.LocalListSettingsActivity
 import org.tasks.caldav.TasksAccountDataRepository
@@ -172,7 +171,6 @@ import org.tasks.themes.ColorProvider
 import org.tasks.themes.TasksTheme
 import org.tasks.themes.Theme
 import org.tasks.themes.ThemeColor
-import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.ui.Banner
 import org.tasks.ui.TaskListEvent
 import org.tasks.ui.TaskListEventBus
@@ -443,7 +441,11 @@ class TaskListFragment : Fragment(), OnRefreshListener, Toolbar.OnMenuItemClickL
                 listViewModel.updateBannerState()
                 launch {
                     listViewModel.banner.collect { banner ->
+                        val wasAtTop = !recyclerView.canScrollVertically(-1)
                         bannerAdapter.showBanner = banner != null
+                        if (banner != null && wasAtTop) {
+                            recyclerView.scrollToPosition(0)
+                        }
                     }
                 }
                 if (TasksBuildConfig.DEBUG) {
@@ -601,11 +603,11 @@ class TaskListFragment : Fragment(), OnRefreshListener, Toolbar.OnMenuItemClickL
                                                 PurchaseActivity::class.java
                                             ).apply {
                                                 putExtra(
-                                                    PurchaseActivityViewModel.EXTRA_NAME_YOUR_PRICE,
+                                                    PurchaseActivity.EXTRA_NAME_YOUR_PRICE,
                                                     !isTasksOrg
                                                 )
                                                 putExtra(
-                                                    PurchaseActivityViewModel.EXTRA_SOURCE,
+                                                    PurchaseActivity.EXTRA_SOURCE,
                                                     "banner"
                                                 )
                                             }
@@ -618,20 +620,15 @@ class TaskListFragment : Fragment(), OnRefreshListener, Toolbar.OnMenuItemClickL
                                 SubscriptionNagBanner(
                                     subscribe = {
                                         listViewModel.dismissBanner(tookAction = true)
-                                        if (TasksApplication.IS_GOOGLE_PLAY) {
-                                            context.startActivity(
-                                                Intent(
-                                                    context,
-                                                    PurchaseActivity::class.java
-                                                ).putExtra(
-                                                    PurchaseActivityViewModel.EXTRA_SOURCE,
-                                                    "nag"
-                                                )
+                                        context.startActivity(
+                                            Intent(
+                                                context,
+                                                PurchaseActivity::class.java
+                                            ).putExtra(
+                                                PurchaseActivity.EXTRA_SOURCE,
+                                                "nag"
                                             )
-                                        } else {
-                                            preferences.lastSubscribeRequest = currentTimeMillis()
-                                            context.openUri(R.string.url_donate)
-                                        }
+                                        )
                                     },
                                     dismiss = { listViewModel.dismissBanner() },
                                 )
@@ -1352,12 +1349,21 @@ class TaskListFragment : Fragment(), OnRefreshListener, Toolbar.OnMenuItemClickL
                 } else {
                     0
                 }
+                @Suppress("UNCHECKED_CAST")
+                val oldStatuses = intent.getSerializableExtra(EXTRAS_OLD_STATUS) as? HashMap<Long, Int>
+                    ?: emptyMap()
                 val undoCompletion = View.OnClickListener {
                     lifecycleScope.launch {
                         tasks
                             .partition { it.isRecurring }
                             .let { (recurring, notRecurring) ->
-                                recurring.forEach { repeatTaskHelper.undoRepeat(it, oldDueDate) }
+                                recurring.forEach {
+                                    repeatTaskHelper.undoRepeat(
+                                        task = it,
+                                        oldDueDate = oldDueDate,
+                                        oldStatus = oldStatuses[it.id] ?: Task.Status.NEEDS_ACTION,
+                                    )
+                                }
                                 taskCompleter.setComplete(notRecurring, 0L)
                             }
                     }

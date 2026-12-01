@@ -22,6 +22,7 @@ class DataStoreQueryPreferences(
     override var showHidden: Boolean by pref(Keys.showHidden, false)
     override var showCompleted: Boolean by pref(Keys.showCompleted, true)
     override var showCompletedSubtasks: Boolean by pref(Keys.showCompletedSubtasks, true)
+    override var showBlocked: Boolean by pref(Keys.showBlocked, true)
     override val alwaysDisplayFullDate: Boolean = false
     override var completedTasksAtBottom: Boolean by pref(Keys.completedTasksAtBottom, true)
 
@@ -59,5 +60,6 @@ class DataStoreQueryPreferences(
         val showHidden = booleanPreferencesKey("show_hidden")
         val showCompleted = booleanPreferencesKey("show_completed")
         val showCompletedSubtasks = booleanPreferencesKey("show_completed_subtasks")
+        val showBlocked = booleanPreferencesKey("show_blocked")
     }
 }

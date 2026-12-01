@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
@@ -55,6 +56,12 @@ internal fun QueryPreferences.showingEveryCompletedTask(): QueryPreferences =
             set(_) {}
 
         override var showCompletedSubtasks: Boolean
+            get() = true
+            set(_) {}
+
+        // A completed task carrying the `children` rule with incomplete children projects as
+        // blocked; the clear-completed sweep must still see those rows.
+        override var showBlocked: Boolean
             get() = true
             set(_) {}
     }
@@ -225,11 +232,38 @@ open class TaskListViewModel(
         return completed
     }
 
+    // Split-screen auto-manual-sort (Alex tweak 2026-11-29): cross-pane dragging
+    // only makes sense with the manual ("My order") sort, but flipping each list's
+    // stored sort would leave every list in manual sort after split ends. The force
+    // is a runtime override of the query preferences for supported filters: it
+    // reorders the visible query and lights up the drag affordances, and simply
+    // disappears when split deactivates — nothing is persisted, nothing to restore.
+    private val forceManualSort = MutableStateFlow(false)
+
+    fun setForceManualSort(enable: Boolean) {
+        if (forceManualSort.value != enable) {
+            forceManualSort.value = enable
+            invalidate()
+        }
+    }
+
     fun queryPreferences(filter: Filter): QueryPreferences =
-        if (_perListSortEnabled.value) {
-            FilterPreferences(queryPreferences, tasksPreferences, filter.key())
-        } else {
-            queryPreferences
+        (
+            if (_perListSortEnabled.value) {
+                FilterPreferences(queryPreferences, tasksPreferences, filter.key())
+            } else {
+                queryPreferences
+            }
+        ).let { prefs ->
+            if (forceManualSort.value && filter.supportsManualSort()) {
+                object : QueryPreferences by prefs {
+                    override var isManualSort: Boolean
+                        get() = true
+                        set(value) { prefs.isManualSort = value }
+                }
+            } else {
+                prefs
+            }
         }
 
     fun onCompleteTask(taskContainer: TaskContainer, newState: Boolean) {
@@ -241,6 +275,30 @@ open class TaskListViewModel(
     fun toggleSubtasks(taskId: Long, collapsed: Boolean) {
         viewModelScope.launch {
             taskSaver.setCollapsed(taskId, collapsed)
+        }
+    }
+
+    // Bulk fold (top-bar control): applies to the rows the current query shows,
+    // using the same query-preference resolution as the list fetch itself, so the
+    // fold matches what is on screen. Collapse-all/expand-all are one-off actions,
+    // not modes — the per-row fold states written here are the same states the
+    // row chevrons write, so subsequent manual folding behaves exactly as before.
+    fun collapseAllSubtasks() = setAllSubtasksCollapsed(collapsed = true)
+
+    fun expandAllSubtasks() = setAllSubtasksCollapsed(collapsed = false)
+
+    private fun setAllSubtasksCollapsed(collapsed: Boolean) {
+        viewModelScope.launch {
+            val filter = queryFilterFor(_state.value)
+            taskSaver.setCollapsed(queryPreferences(filter), filter, collapsed)
+        }
+    }
+
+    /** Expand branches up to one-based [level], folding anything deeper. */
+    fun expandSubtasksToLevel(level: Int) {
+        viewModelScope.launch {
+            val filter = queryFilterFor(_state.value)
+            taskSaver.setCollapsedToLevel(queryPreferences(filter), filter, level)
         }
     }
 
@@ -292,6 +350,16 @@ open class TaskListViewModel(
                     invalidate()
                 }
             }
+            .launchIn(viewModelScope)
+
+        // Date display flags change the formatting of already-formatted headers;
+        // re-run the query so the prefetched header strings are rebuilt.
+        combine(
+            org.tasks.kmp.org.tasks.time.DateFormatPreferences.timeBlindLabels,
+            org.tasks.kmp.org.tasks.time.DateFormatPreferences.alwaysDisplayFullDate,
+        ) { timeBlind, fullDate -> timeBlind to fullDate }
+            .distinctUntilChanged()
+            .onEach { invalidate() }
             .launchIn(viewModelScope)
 
         _state

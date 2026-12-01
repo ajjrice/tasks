@@ -13,10 +13,30 @@ suspend fun TaskDao.fetchTasks(preferences: QueryPreferences, filter: Filter): L
     fetchTasks(TaskListQuery.getQuery(preferences, filter))
 
 suspend fun TaskDao.setCollapsed(preferences: QueryPreferences, filter: Filter, collapsed: Boolean) {
-    fetchTasks(preferences, filter)
+    // showCollapsed: expanding must also reach rows hidden under an already-folded
+    // ancestor — with the default query those descendants are invisible to the fetch,
+    // so expand-all silently left folded branches folded.
+    fetchTasks(TaskListQuery.getQuery(preferences, filter, showCollapsed = true))
         .filter { if (collapsed) it.hasChildren() && !it.isCollapsed else it.isCollapsed }
         .map(TaskContainer::id)
         .eachChunk { setCollapsed(it, collapsed) }
+}
+
+/**
+ * Fold the current result set to a subtree depth: rows deeper than [level] fold up,
+ * shallower ones open. [level] is one-based (1 = top-level rows expanded, their
+ * children's subtrees collapsed). Rows without children are skipped — only branches
+ * have a fold state.
+ */
+suspend fun TaskDao.setCollapsedToLevel(preferences: QueryPreferences, filter: Filter, level: Int) {
+    val branches = fetchTasks(TaskListQuery.getQuery(preferences, filter, showCollapsed = true))
+        .filter(TaskContainer::hasChildren)
+    branches.filter { it.indent < level && it.isCollapsed }
+        .map(TaskContainer::id)
+        .eachChunk { setCollapsed(it, false) }
+    branches.filter { it.indent >= level && !it.isCollapsed }
+        .map(TaskContainer::id)
+        .eachChunk { setCollapsed(it, true) }
 }
 
 suspend fun TaskDao.fetchFiltered(filter: Filter): List<Task> = fetchFiltered(filter.sql!!)

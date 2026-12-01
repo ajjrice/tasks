@@ -1,5 +1,6 @@
 package org.tasks.mcp
 
+import org.tasks.data.ProjectRules
 import org.tasks.api.AccountRow
 import org.tasks.api.ListRow
 import org.tasks.api.PlaceRow
@@ -35,6 +36,17 @@ data class ApiTask(
     @SerialName("child_count") val childCount: Int = 0,
     @SerialName("uncompleted_child_count") val uncompletedChildCount: Int = 0,
     @SerialName("is_read_only") val isReadOnly: Boolean = false,
+    @SerialName("project_rules") val projectRules: ProjectRulesApi? = null,
+    /** True when the task queues behind incomplete work - completing it now is refused. */
+    val blocked: Boolean = false,
+)
+
+@Serializable
+data class ProjectRulesApi(
+    /** Children must be done one at a time, in list order. */
+    val sequential: Boolean = false,
+    /** The project cannot complete while any direct subtask is open. */
+    val dependent: Boolean = false,
 )
 
 @Serializable
@@ -132,6 +144,13 @@ internal fun TaskRow.toApiTask() = ApiTask(
     childCount = childCount,
     uncompletedChildCount = uncompletedChildCount,
     isReadOnly = isReadOnly,
+    projectRules = ProjectRules.parse(projectRules).takeIf { it.isNotEmpty() }?.let { tokens ->
+        ProjectRulesApi(
+            sequential = ProjectRules.SEQUENTIAL in tokens,
+            dependent = ProjectRules.CHILDREN in tokens,
+        )
+    },
+    blocked = blocked,
 )
 
 internal fun ReminderRow.toApiReminder() = ApiReminder(

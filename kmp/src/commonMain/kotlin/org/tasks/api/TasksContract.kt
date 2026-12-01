@@ -49,16 +49,19 @@ object TasksContract {
         const val CHILD_COUNT = "child_count"
         const val UNCOMPLETED_CHILD_COUNT = "uncompleted_child_count"
         const val IS_READ_ONLY = "is_read_only"
+        const val PROJECT_RULES = "project_rules"
+        const val BLOCKED = "blocked"
 
         val COLUMNS = listOf(
             ID, TITLE, NOTES, PRIORITY, DUE_DATE, DUE_ALL_DAY, START_DATE, START_ALL_DAY,
             COMPLETED_AT, CREATED_AT, MODIFIED_AT, RECURRENCE, REPEAT_FROM, PARENT_ID, LIST_ID,
             TAG_IDS, PLACE_ID, CHILD_COUNT, UNCOMPLETED_CHILD_COUNT, IS_READ_ONLY,
+            PROJECT_RULES, BLOCKED,
         )
 
         val WRITABLE = setOf(
             TITLE, NOTES, PRIORITY, DUE_DATE, DUE_ALL_DAY, START_DATE, START_ALL_DAY, COMPLETED_AT,
-            RECURRENCE, REPEAT_FROM, PARENT_ID, LIST_ID, PLACE_ID,
+            RECURRENCE, REPEAT_FROM, PARENT_ID, LIST_ID, PLACE_ID, PROJECT_RULES,
         )
 
         val INSERT_ONLY = emptySet<String>()

@@ -25,6 +25,10 @@ data class TaskRow(
     val childCount: Int,
     val uncompletedChildCount: Int,
     val isReadOnly: Boolean,
+    /** Raw project-rule tokens (ProjectRules wire form); empty when no rules. */
+    val projectRules: String,
+    /** Sequence-blocked: queued behind an incomplete task in a `sequential` project, or below one. */
+    val blocked: Boolean,
 )
 
 data class ReminderRow(
@@ -106,6 +110,8 @@ fun ApiRow.toTaskRow(): TaskRow {
         childCount = int(t.CHILD_COUNT),
         uncompletedChildCount = int(t.UNCOMPLETED_CHILD_COUNT),
         isReadOnly = boolean(t.IS_READ_ONLY),
+        projectRules = stringOrNull(t.PROJECT_RULES) ?: "",
+        blocked = boolean(t.BLOCKED),
     )
 }
 
@@ -589,12 +595,14 @@ data class TaskWrite(
     val parentId: Long? = null,
     val listId: Long? = null,
     val placeId: Long? = null,
+    /** Canonical project-rule token string (ProjectRules wire form); blank clears the rules. */
+    val projectRules: String? = null,
 ) {
     val isEmpty: Boolean
         get() = title == null && notes == null && priority == null && due == null &&
                 dueAllDay == null && start == null && startAllDay == null &&
                 recurrence == null && repeatFrom == null && parentId == null &&
-                listId == null && placeId == null
+                listId == null && placeId == null && projectRules == null
 
     fun toValues(): ApiValues {
         val t = TasksContract.Tasks
@@ -611,6 +619,7 @@ data class TaskWrite(
             t.PARENT_ID to parentId,
             t.LIST_ID to listId,
             t.PLACE_ID to placeId,
+            t.PROJECT_RULES to projectRules,
         )
     }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import org.tasks.LocalBroadcastManager
 import com.todoroo.astrid.gcal.GCalHelper
 import com.todoroo.astrid.repeats.RepeatTaskHelper
@@ -23,6 +24,9 @@ import org.tasks.analytics.Firebase
 import org.tasks.audio.SoundPlayer
 import org.tasks.calendars.CalendarHelper
 import org.tasks.filters.CaldavListCache
+import org.tasks.gtasks.AccountManagerCredentials
+import org.tasks.gtasks.GoogleAccountManager
+import org.tasks.gtasks.GoogleAccountPicker
 import org.tasks.service.TaskCompleter
 import org.tasks.billing.PurchaseState
 import org.tasks.viewmodel.DrawerViewModel
@@ -30,10 +34,18 @@ import org.tasks.broadcast.ComposeRefreshBroadcaster
 import org.tasks.analytics.Reporting
 import org.tasks.fcm.FcmTokenProvider
 import org.tasks.fcm.PushTokenManager
+import org.tasks.auth.PurchaseClaim
+import org.tasks.auth.SchemeRedirect
+import org.tasks.auth.TasksOAuthClient
+import org.tasks.auth.TasksOAuthSignIn
 import org.tasks.auth.TasksServerEnvironment
-import org.tasks.billing.BillingClient
-import org.tasks.billing.BillingClientImpl
+import org.tasks.auth.oauthClient
+import org.tasks.auth.tasksOAuthSignIn
 import org.tasks.billing.Inventory
+import org.tasks.billing.PlayPurchaseStore
+import org.tasks.billing.PlayPurchaseVerifier
+import org.tasks.billing.PlayPurchases
+import org.tasks.billing.StoreSubscriptionProvider
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.CaldavClientProvider
 import org.tasks.etebase.EtebaseClientProvider
@@ -41,6 +53,7 @@ import org.tasks.etebase.EtebaseSynchronizer
 import org.tasks.caldav.TasksBasicAuth
 import org.tasks.feed.BlogFeedChecker
 import org.tasks.http.HttpClientFactory
+import org.tasks.http.KtorClientFactory
 import org.tasks.http.OkHttpKtorClientFactory
 import org.tasks.caldav.FileStorage
 import org.tasks.analytics.Analytics
@@ -83,6 +96,7 @@ import org.tasks.pebble.PebbleMessageHandler
 import org.tasks.pebble.PebbleRefresher
 import org.tasks.pebble.PebbleService
 import org.tasks.preferences.AppPreferences
+import org.tasks.preferences.InstallId
 import org.tasks.preferences.Preferences
 import org.tasks.preferences.TasksPreferences
 import org.tasks.reminders.Random
@@ -98,7 +112,11 @@ import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.tasklist.HeaderFormatter
 import org.tasks.watch.WatchServiceLogic
 import com.todoroo.astrid.service.TaskCreator
+import io.ktor.client.plugins.logging.LogLevel
+import org.tasks.BuildConfig
+import org.tasks.sync.microsoft.AndroidMicrosoftClientProvider
 import org.tasks.sync.microsoft.MicrosoftClientProvider
+import org.tasks.sync.microsoft.MicrosoftTokenProvider
 import org.tasks.sync.microsoft.MicrosoftSynchronizer
 import kotlinx.serialization.json.Json
 import java.util.Locale
@@ -125,6 +143,34 @@ class ApplicationModule {
     @Provides
     @Singleton
     fun getReporting(firebase: Firebase): Reporting = firebase
+
+    @Provides
+    @Singleton
+    fun provideGoogleAccountManager(
+        @ApplicationContext context: Context,
+        preferences: Preferences,
+    ) = GoogleAccountManager(
+        context = context,
+        authErrors = object : GoogleAccountManager.AuthErrorNotifications {
+            override suspend fun alreadyNotified(account: String, scope: String) =
+                preferences.alreadyNotified(account, scope)
+
+            override suspend fun setAlreadyNotified(account: String, scope: String, notified: Boolean) =
+                preferences.setAlreadyNotified(account, scope, notified)
+        },
+    )
+
+    @Provides
+    @Singleton
+    fun provideAccountManagerCredentials(googleAccountManager: GoogleAccountManager) =
+        AccountManagerCredentials(googleAccountManager)
+
+    @Provides
+    @Singleton
+    fun provideGoogleAccountPicker(
+        @ApplicationContext context: Context,
+        googleAccountManager: GoogleAccountManager,
+    ) = GoogleAccountPicker(context, googleAccountManager)
 
     @Provides
     @Singleton
@@ -218,20 +264,11 @@ class ApplicationModule {
     fun getCompletionDao(db: Database) = db.completionDao()
 
     @Provides
-    fun getBillingClient(
-        @ApplicationContext context: Context,
-        inventory: Inventory,
-        firebase: Firebase,
-        workManager: WorkManager,
-    ): BillingClient = BillingClientImpl(context, inventory, firebase, workManager)
-
-    @Provides
     @Singleton
-    fun provideSubscriptionProvider(
-        inventory: Inventory,
-        billingClient: BillingClient,
-    ): org.tasks.billing.SubscriptionProvider =
-        org.tasks.billing.AndroidSubscriptionProvider(inventory, billingClient)
+    fun providePlayPurchases(
+        store: PlayPurchaseStore,
+        verifier: PlayPurchaseVerifier,
+    ) = PlayPurchases(store, verifier).also { runBlocking { it.load() } }
 
     @Singleton
     @ApplicationScope
@@ -443,24 +480,67 @@ class ApplicationModule {
     )
 
     @Provides
+    @Singleton
+    fun providesInstallId(tasksPreferences: TasksPreferences): InstallId =
+        InstallId(tasksPreferences)
+
+    @Provides
+    @Singleton
+    fun providesKtorClientFactory(httpClientFactory: HttpClientFactory): KtorClientFactory =
+        OkHttpKtorClientFactory(httpClientFactory)
+
+    @Provides
     fun providesCaldavClientProvider(
         encryption: KeyStoreEncryption,
         tasksPreferences: TasksPreferences,
         environment: TasksServerEnvironment,
-        httpClientFactory: HttpClientFactory,
+        httpClientFactory: KtorClientFactory,
         tokenProvider: FcmTokenProvider,
-        inventory: Inventory,
+        storeSubscriptionProvider: StoreSubscriptionProvider?,
     ): CaldavClientProvider = CaldavClientProvider(
         encryption = encryption,
         tasksPreferences = tasksPreferences,
         environment = environment,
-        httpClientFactory = OkHttpKtorClientFactory(httpClientFactory),
+        httpClientFactory = httpClientFactory,
         tokenProvider = tokenProvider,
         subscriptionProvider = {
-            inventory.subscription.value?.let {
-                TasksBasicAuth.SubscriptionInfo(it.sku, it.purchaseToken)
+            storeSubscriptionProvider?.current?.let { info ->
+                info.purchaseToken?.let { TasksBasicAuth.SubscriptionInfo(info.sku, it) }
             }
         },
+    )
+
+    @Provides
+    @Singleton
+    fun providesSchemeRedirect(@ApplicationContext context: Context): SchemeRedirect =
+        SchemeRedirect(context)
+
+    @Provides
+    @Singleton
+    fun providesTasksOAuthClient(httpClientFactory: HttpClientFactory): TasksOAuthClient =
+        httpClientFactory.oauthClient(foreground = false)
+
+    @Provides
+    @Singleton
+    fun providesTasksOAuthSignIn(
+        caldavDao: CaldavDao,
+        encryption: KeyStoreEncryption,
+        environment: TasksServerEnvironment,
+        clientProvider: CaldavClientProvider,
+        redirect: SchemeRedirect,
+        httpClientFactory: HttpClientFactory,
+        purchaseClaim: PurchaseClaim,
+        pushTokenManager: PushTokenManager,
+        firebase: Firebase,
+    ): TasksOAuthSignIn = httpClientFactory.tasksOAuthSignIn(
+        caldavDao = caldavDao,
+        encryption = encryption,
+        serverEnvironment = environment,
+        clientFactory = clientProvider,
+        purchaseClaim = purchaseClaim,
+        pushTokenManager = pushTokenManager,
+        analytics = firebase,
+        redirect = redirect,
     )
 
     @Provides
@@ -558,9 +638,19 @@ class ApplicationModule {
     )
 
     @Provides
+    @Singleton
     fun providesMicrosoftClientProvider(
+        @ApplicationContext context: Context,
         httpClientFactory: HttpClientFactory,
-    ): MicrosoftClientProvider = httpClientFactory
+        caldavDao: CaldavDao,
+        tokenProvider: MicrosoftTokenProvider,
+    ): MicrosoftClientProvider = AndroidMicrosoftClientProvider(
+        context = context,
+        okHttpClientFactory = httpClientFactory,
+        caldavDao = caldavDao,
+        tokens = tokenProvider,
+        logLevel = if (BuildConfig.DEBUG) LogLevel.ALL else LogLevel.HEADERS,
+    )
 
     @Provides
     fun providesMicrosoftSynchronizer(

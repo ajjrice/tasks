@@ -15,6 +15,8 @@ import androidx.compose.ui.window.rememberWindowState
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
 import co.touchlab.kermit.platformLogWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -36,6 +38,7 @@ import org.tasks.broadcast.ComposeRefreshBroadcaster
 import org.tasks.compose.StableWindowSize
 import org.tasks.jobs.BackgroundWork
 import org.tasks.jobs.RefreshScheduler
+import org.tasks.logging.installKermitJulHandler
 import org.tasks.mcp.DesktopMcpServerController
 import org.tasks.notifications.DesktopNotifier
 import org.tasks.notifications.NotificationScheduler
@@ -46,6 +49,7 @@ import org.tasks.TaskRequests
 import org.tasks.preferences.AppPreferences
 import org.tasks.preferences.TasksPreferences
 import org.tasks.preferences.recordInstallIfNeeded
+import org.tasks.service.UpgradeState
 import org.tasks.service.Upgrader
 import org.tasks.viewmodel.PendingTaskSaves
 import org.tasks.http.EncryptedCookieStore
@@ -53,7 +57,7 @@ import at.bitfire.cert4android.DesktopUserDecisionRegistry
 import org.tasks.ssl.TrustCertificateDialog
 import org.tasks.sse.SseClient
 import org.tasks.sync.SyncSource
-import org.tasks.sync.microsoft.DesktopMicrosoftClientProvider
+import org.tasks.sync.microsoft.DefaultMicrosoftClientProvider
 import org.tasks.sync.microsoft.MicrosoftClientProvider
 import org.tasks.di.commonModule
 import org.tasks.di.dataDir
@@ -67,6 +71,7 @@ import java.awt.desktop.QuitStrategy
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
+import kotlin.system.exitProcess
 import java.util.Locale
 import java.io.RandomAccessFile
 import java.net.InetAddress
@@ -151,16 +156,16 @@ fun main() {
             add(fileLogWriter)
         }
     )
+    installKermitJulHandler()
     logStartup()
 
     startKoin {
         modules(commonModule, platformModule())
     }
     val koin = KoinPlatform.getKoin()
+    val versionCode = koin.get<PlatformConfiguration>().versionCode
     runBlocking {
-        val versionCode = koin.get<PlatformConfiguration>().versionCode
         koin.get<AppPreferences>().recordInstallIfNeeded(versionCode)
-        koin.get<Upgrader>().upgrade(versionCode)
         // One-shot platform seed: the native "back button saves task" pref defaults to false,
         // but desktop's existing Escape-to-save behaviour is the de-facto platform default,
         // so seed true exactly once on first launch. ifUnset() is atomic and never clobbers
@@ -173,6 +178,22 @@ fun main() {
             ?.let { runCatching { Locale.forLanguageTag(it) }.getOrNull() }
             ?.takeIf { it.language.isNotBlank() }
             ?.let { Locale.setDefault(it) }
+    }
+    val appScope = koin.get<CoroutineScope>()
+    val upgradeState = koin.get<UpgradeState>()
+    upgradeState.launch(appScope) {
+        try {
+            koin.get<Upgrader>().upgrade(versionCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.e(e, tag = TAG) { "Upgrade failed" }
+            koin.get<Reporting>().reportException(e, fatal = true)
+            exitProcess(1)
+        }
+    }
+    appScope.launch(Dispatchers.IO) {
+        upgradeState.awaitReady("MCP server")
         step(TAG, "start the MCP server") {
             koin.get<DesktopMcpServerController>().initialize()
         }
@@ -213,7 +234,7 @@ fun main() {
             runBlocking { koin.get<DesktopMcpServerController>().shutdown() }
         }
         step(TAG, "close the Microsoft client") {
-            (koin.get<MicrosoftClientProvider>() as? DesktopMicrosoftClientProvider)?.close()
+            runBlocking { (koin.get<MicrosoftClientProvider>() as? DefaultMicrosoftClientProvider)?.close() }
         }
         step(TAG, "flush cookies") { runBlocking { EncryptedCookieStore.flushAll() } }
         step(TAG, "close reporting") { (koin.get<Reporting>() as? PostHogReporting)?.close() }
@@ -306,7 +327,7 @@ fun main() {
                     }
                 }
             },
-            title = "Tasks",
+            title = "Tasks.org",
             state = windowState,
             // Hidden the moment the user asks to quit. The flush above has already read what the
             // open editor was holding and there is no second one, so anything typed after it would
@@ -331,6 +352,7 @@ fun main() {
                     AnalyticsEvents.APP_OPENED,
                     AnalyticsEvents.PARAM_FROM_BACKGROUND to false,
                 )
+                upgradeState.awaitReady("Desktop startup")
                 sseClient.start()
                 refreshScheduler.start(lifecycleScope, Dispatchers.Default)
                 if (platformConfig.supportsNotifications) {

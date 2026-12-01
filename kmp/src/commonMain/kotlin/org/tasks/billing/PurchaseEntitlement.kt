@@ -11,6 +11,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +28,7 @@ import org.tasks.http.withClient
 import okio.Path.Companion.toPath
 import org.tasks.security.EncryptedStore
 import org.tasks.security.Encryption
+import org.tasks.security.WriteResult
 import org.tasks.security.rawEcdsaToDer
 import org.tasks.security.verifyEs256
 import org.tasks.sync.SyncAdapters
@@ -39,7 +43,7 @@ class PurchaseEntitlement(
     private val serverEnvironment: TasksServerEnvironment,
     private val scope: CoroutineScope,
     private val json: Json,
-    private val syncAdapters: SyncAdapters,
+    private val syncAdapters: () -> SyncAdapters,
     private val publicKeyBase64: String = TASKS_PUBLIC_KEY,
     private val refreshCallTimeoutMillis: Long = REFRESH_CALL_TIMEOUT_MILLIS,
     private val lapsedRetryIntervalSeconds: Long = LAPSED_RETRY_INTERVAL_SECONDS,
@@ -55,21 +59,30 @@ class PurchaseEntitlement(
     private var lapsedReceipt: String? = null
 
     private val _hasPro = MutableStateFlow(false)
-    val hasPro: Flow<Boolean> = _hasPro
+    val hasPro: StateFlow<Boolean> = _hasPro.asStateFlow()
 
     private val _sku = MutableStateFlow<String?>(null)
-    val sku: Flow<String?> = _sku
+    val sku: StateFlow<String?> = _sku.asStateFlow()
 
     private val _formattedPrice = MutableStateFlow<String?>(null)
-    val formattedPrice: Flow<String?> = _formattedPrice
+    val formattedPrice: StateFlow<String?> = _formattedPrice.asStateFlow()
 
     private val _terms = MutableStateFlow<PurchaseTerms?>(null)
-    val terms: Flow<PurchaseTerms?> = _terms
+    val terms: StateFlow<PurchaseTerms?> = _terms.asStateFlow()
 
     private val _provider = MutableStateFlow<EntitlementProvider?>(null)
-    val provider: Flow<EntitlementProvider?> = _provider
+    val provider: StateFlow<EntitlementProvider?> = _provider.asStateFlow()
+
+    val coveredBy: Flow<EntitlementProvider?> =
+        combine(_hasPro, _provider) { hasPro, provider -> provider.takeIf { hasPro } }
 
     private val publicKey by lazy { Base64.Default.decode(publicKeyBase64) }
+
+    data class HeldReceipt(
+        val jwt: String,
+        val provider: EntitlementProvider,
+        val covers: Boolean,
+    )
 
     @Serializable
     data class StoredEntitlement(
@@ -103,6 +116,8 @@ class PurchaseEntitlement(
         val formatted_price: String? = null,
         val status: String? = null,
         val trial_end: Long? = null,
+        val expires: Long? = null,
+        val cancel_at_period_end: Boolean = false,
         val credit_cents: Int? = null,
         val credit_currency: String? = null,
     )
@@ -123,7 +138,7 @@ class PurchaseEntitlement(
         object KeyUnavailable : LoadResult
     }
 
-    private enum class StoreResult { REJECTED, GRANTED_NOT_PERSISTED, STORED }
+    enum class StoreResult { REJECTED, ENCRYPT_FAILED, WRITE_FAILED, STORED }
 
     private enum class RefreshOutcome { RENEWED, LAPSED, UNANSWERED }
 
@@ -161,7 +176,21 @@ class PurchaseEntitlement(
 
     suspend fun getJwt(): String? = (load() as? LoadResult.Loaded)?.entitlement?.jwt
 
+    suspend fun heldReceipt(): HeldReceipt? {
+        val stored = (load() as? LoadResult.Loaded)?.entitlement ?: return null
+        val exp = parsePayload(stored.jwt)?.exp
+        return HeldReceipt(
+            jwt = stored.jwt,
+            provider = stored.provider,
+            covers = stored.jwt != lapsedReceipt &&
+                exp != null &&
+                currentTimeMillis() / 1000 < exp + GRACE_PERIOD_SECONDS,
+        )
+    }
+
     fun initialize() = scope.launch { checkLock.withLock { check() } }
+
+    suspend fun restore(): Boolean = checkLock.withLock { check(refresh = false) }
 
     suspend fun checkTier(): Boolean = checkLock.withLock {
         val stored = (load() as? LoadResult.Loaded)?.entitlement ?: return@withLock false
@@ -183,13 +212,19 @@ class PurchaseEntitlement(
             provider = provider,
             terms = terms,
         )
-        if (!storage.write(json.encodeToString(StoredEntitlement.serializer(), updated))) {
+        if (storage.write(json.encodeToString(StoredEntitlement.serializer(), updated)) !=
+            WriteResult.WRITTEN
+        ) {
             logger.e { "Failed to persist the check, it will read stale after a restart" }
         }
         _sku.value = updated.sku
         _formattedPrice.value = updated.formattedPrice
         _provider.value = updated.provider
         _terms.value = updated.terms
+        if (stored.jwt == lapsedReceipt) {
+            logger.i { "Locked on a receipt the check has news about, spending the refresh token" }
+            attemptRefresh(updated)
+        }
         tierMoved
     }
 
@@ -206,9 +241,11 @@ class PurchaseEntitlement(
         return PurchaseTerms(
             status = status,
             trialEnd = trial_end,
+            expires = expires,
+            cancelAtPeriodEnd = cancel_at_period_end,
             creditCents = credit_cents,
             creditCurrency = credit_currency,
-        ).takeIf { !it.isEmpty }
+        ).orNull()
     }
 
     suspend fun awaitReady(): Boolean {
@@ -220,7 +257,7 @@ class PurchaseEntitlement(
         return answered
     }
 
-    private suspend fun check(): Boolean {
+    private suspend fun check(refresh: Boolean = true): Boolean {
         if (_hasPro.value) return true
         val stored = when (val result = load()) {
             is LoadResult.Loaded -> result.entitlement
@@ -249,6 +286,9 @@ class PurchaseEntitlement(
         if (stored.jwt == lapsedReceipt) {
             return true
         }
+        if (!refresh) {
+            return false
+        }
         if (now < lastRefreshAttempt + RETRY_INTERVAL_SECONDS) {
             logger.e { "Grace period exceeded and refresh failed, syncing without pro" }
             return false
@@ -260,22 +300,42 @@ class PurchaseEntitlement(
         return outcome != RefreshOutcome.UNANSWERED
     }
 
+    suspend fun retryRefresh(): Boolean = checkLock.withLock {
+        val stored = (load() as? LoadResult.Loaded)?.entitlement ?: return@withLock false
+        attemptRefresh(stored) == RefreshOutcome.RENEWED
+    }
+
     suspend fun storeEntitlement(
         jwt: String,
-        refreshToken: String,
+        refreshToken: String?,
         sku: String? = null,
         formattedPrice: String? = null,
         provider: EntitlementProvider,
+        terms: PurchaseTerms? = null,
         covered: Boolean = true,
-    ): Boolean = checkLock.withLock {
+    ): StoreResult = checkLock.withLock {
+        if (provider == EntitlementProvider.GITHUB_SPONSOR &&
+            _hasPro.value &&
+            _provider.value == EntitlementProvider.STRIPE
+        ) {
+            logger.i { "Keeping the card subscription over a GitHub sponsorship" }
+            return@withLock StoreResult.STORED
+        }
+        val token = refreshToken
+            ?: (load() as? LoadResult.Loaded)?.entitlement?.refreshToken
+            ?: run {
+                logger.e { "A receipt that carries no refresh token needs one already stored" }
+                return@withLock StoreResult.REJECTED
+            }
         grantEntitlement(
             jwt = jwt,
-            refreshToken = refreshToken,
+            refreshToken = token,
             sku = sku,
             formattedPrice = formattedPrice,
             provider = provider,
+            terms = terms,
             covered = covered,
-        ) == StoreResult.STORED
+        )
     }
 
     private suspend fun grantEntitlement(
@@ -296,30 +356,41 @@ class PurchaseEntitlement(
             logger.e { "Refusing to store entitlement with an unreadable payload" }
             return StoreResult.REJECTED
         }
+        val exp = payload.exp
+        if (covered && exp == null) {
+            logger.e { "Refusing pro on a receipt with no expiration, keeping it" }
+        }
+        val unlocks = covered && exp != null
         val entitlement =
             StoredEntitlement(jwt, refreshToken, sku, formattedPrice, provider, terms)
-        val persisted =
-            storage.write(json.encodeToString(StoredEntitlement.serializer(), entitlement))
-        if (!persisted) {
-            logger.e { "Failed to persist entitlement, pro will not survive a restart" }
+        when (storage.write(json.encodeToString(StoredEntitlement.serializer(), entitlement))) {
+            WriteResult.ENCRYPT_FAILED -> {
+                logger.e { "Refusing pro on a receipt we could not encrypt" }
+                return StoreResult.ENCRYPT_FAILED
+            }
+            WriteResult.WRITE_FAILED -> {
+                logger.e { "Refusing pro on a receipt we could not write to disk" }
+                return StoreResult.WRITE_FAILED
+            }
+            WriteResult.WRITTEN -> Unit
         }
-        lapsedReceipt = if (covered) null else jwt
-        val wasPro = if (covered) _hasPro.getAndUpdate { true } else _hasPro.value
+        lapsedReceipt = if (unlocks) null else jwt
+        val wasPro = if (unlocks) _hasPro.getAndUpdate { true } else _hasPro.value
         _sku.value = sku
         _formattedPrice.value = formattedPrice
         _provider.value = provider
         _terms.value = terms
-        if (covered && !wasPro) {
-            syncAdapters.sync(SyncSource.PURCHASE_COMPLETED)
+        if (unlocks && !wasPro) {
+            syncAdapters().sync(SyncSource.PURCHASE_COMPLETED)
         }
-        payload.exp?.let {
+        exp?.let {
             scheduleRefresh(
                 entitlement = entitlement,
                 exp = it,
-                interval = if (covered) RETRY_INTERVAL_SECONDS else lapsedRetryIntervalSeconds,
+                interval = if (unlocks) RETRY_INTERVAL_SECONDS else lapsedRetryIntervalSeconds,
             )
         }
-        return if (persisted) StoreResult.STORED else StoreResult.GRANTED_NOT_PERSISTED
+        return StoreResult.STORED
     }
 
     private fun scheduleRefresh(
@@ -367,8 +438,8 @@ class PurchaseEntitlement(
                     provider = entitlement.provider,
                     terms = entitlement.terms,
                 )
-                if (granted == StoreResult.REJECTED) {
-                    logger.e { "Refreshed entitlement was rejected, keeping the stored one" }
+                if (granted != StoreResult.STORED) {
+                    logger.e { "Refreshed entitlement was not stored, keeping the stored one" }
                     RefreshOutcome.UNANSWERED
                 } else {
                     logger.i { "Purchase entitlement refreshed" }

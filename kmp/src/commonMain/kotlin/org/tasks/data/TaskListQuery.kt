@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import kotlin.jvm.JvmStatic
 import org.tasks.data.TaskListQueryNonRecursive.getNonRecursiveQuery
 import org.tasks.data.TaskListQueryRecursive.getRecursiveQuery
+import org.tasks.data.dao.APPLE_EPOCH
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavCalendar
 import org.tasks.data.entity.CaldavTask
@@ -36,6 +37,43 @@ object TaskListQuery {
             field("${CaldavAccount.ACCOUNT_TYPE}").`as`("accountType"),
             field("geofences.*"),
             field("places.*"))
+
+    /**
+     * Direct incomplete children, counted only for rows carrying the `children`
+     * (dependent-project) rule. The instr() guard keeps the scalar subquery off
+     * every ordinary row; TaskContainer.isBlocked re-checks the exact token.
+     */
+    val DIRECT_INCOMPLETE_CHILDREN_SQL = """
+        (CASE WHEN instr(tasks.projectRules, 'children') > 0 THEN
+            (SELECT COUNT(*) FROM tasks AS direct_children
+             WHERE direct_children.parent = tasks._id
+               AND direct_children.completed = 0
+               AND direct_children.deleted = 0)
+         ELSE 0 END)
+    """.trimIndent()
+
+    /**
+     * Sequence-block flag per row; see BLOCKED_TREE_PROBE_SQL (data module)
+     * for the closure semantics — a blocked row is greyed like an unstarted
+     * task, and the same probe gates completion attempts (TaskCompleter).
+     */
+    val BLOCKED_BY_SEQUENCE_SQL =
+        "(CASE WHEN EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id) THEN 1 ELSE 0 END)"
+
+    /**
+     * Full per-row blocked predicate: sequence-blocked (shared closure with the
+     * completion guard), or the `children` (dependent-project) rule with
+     * incomplete direct children. Same definition as the projected scalars above
+     * and TaskContainer.isBlocked — used by the "show blocked = off" filter to
+     * omit blocked rows from the list.
+     */
+    val BLOCKED_CONDITION_SQL =
+        "(EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id)" +
+            " OR (instr(tasks.projectRules, 'children') > 0" +
+            "     AND (SELECT COUNT(*) FROM tasks AS blocked_children" +
+            "          WHERE blocked_children.parent = tasks._id" +
+            "            AND blocked_children.completed = 0" +
+            "            AND blocked_children.deleted = 0) > 0))"
 
     @JvmStatic
     fun getQuery(

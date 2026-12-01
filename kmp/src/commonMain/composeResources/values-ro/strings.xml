@@ -92,7 +92,6 @@
     <string name="display_name">Afișează numele</string>
     <string name="price_per_month_with_currency">%1$s/lună</string>
     <string name="price_per_year_with_currency">%1$s/an</string>
-    <string name="donate_nag">Exprimă-ți sprijinul cu ajutorul unei donații!</string>
     <string name="manage_subscription">Modificarea abonamentului</string>
     <string name="button_unsubscribe">Anulare abonament</string>
     <string name="local_lists">Liste locale</string>
@@ -139,11 +138,6 @@
     <string name="discard_changes">Renunți la modificări?</string>
     <string name="discard">Modificări</string>
     <string name="delete">Șterge</string>
-    <plurals name="list_count">
-        <item quantity="one">%1$d listă</item>
-        <item quantity="few">%1$d liste</item>
-        <item quantity="other">%1$d liste</item>
-    </plurals>
     <string name="caldav_server_other">Altele</string>
     <string name="caldav_server_type">Tip de server</string>
     <string name="caldav_server_unknown">Necunoscut</string>
@@ -155,7 +149,6 @@
     <string name="url_invalid_scheme">Trebuie să înceapă cu http(s)://</string>
     <string name="url_required">URL necesar</string>
     <string name="username_required">Nume de utilizator necesar</string>
-    <string name="etesync_account_description">Necesită un cont cu EteSync.com sau un server auto-găzduit</string>
     <string name="show_advanced_settings">Afișează setările avansate</string>
     <string name="app_settings">Setările aplicației</string>
     <string name="whats_new">Ce este nou</string>
@@ -502,4 +495,6 @@
     <string name="mcp_copy">Copiază</string>
     <string name="new_filter">Crează filtru nou</string>
     <string name="subscription_required">Este necesar un abonament</string>
+    <string name="upgrade_blurb_1">Bună, mă numesc Alex. Sunt dezvoltatorul independent din spatele Tasks.org</string>
+    <string name="upgrade_blurb_2">Am petrecut mii de ore lucrând la Tasks.org și am publicat tot codul sursă online gratuit. Pentru a-mi susține munca, unele caracteristici necesită un abonament</string>
 </resources>

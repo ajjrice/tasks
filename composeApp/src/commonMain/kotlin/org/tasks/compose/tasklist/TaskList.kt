@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,15 +38,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.compose.koinInject
 import org.tasks.preferences.TasksPreferences
+import org.tasks.extensions.isDesktop
+import sh.calvin.reorderable.DragGestureDetector
 import org.tasks.viewmodel.TaskListPreferencesViewModel
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.rememberDateFormatter
@@ -88,6 +99,19 @@ internal fun TaskList(
     // The move-into panel's picked destination row, highlighted while the
     // panel is open. Null outside that flow, so rows render exactly as before.
     highlightedTaskId: Long? = null,
+    // ===== Split-screen cross-pane drag (SPEC-split-screen-lists.md P2) =====
+    // Null keeps the single-list behavior verbatim (every existing call site and test).
+    // When set, this pane registers hit-testing with the shared coordinator, feeds it
+    // the pointer during a source-side drag, and suppresses its own intra-list commit
+    // when the release lands on a different pane (the coordinator routes the drop).
+    splitDragCoordinator: org.tasks.compose.split.SplitDragCoordinator? = null,
+    splitPaneIndex: Int = 0,
+    // Whether a drop landing here would commit (target filter is a real list); false
+    // makes this pane a non-target (no highlight, no drop routing).
+    splitAcceptsDrops: Boolean = false,
+    // Fires on the TARGET pane when a drag from another pane releases over it:
+    // (dragged task id, new parent task id or 0L for the list root).
+    onSplitDropHere: (taskId: Long, parentTaskId: Long) -> Unit = { _, _ -> },
 ) {
     val dateFormatter = rememberDateFormatter(is24Hour)
     val subtaskTrees = koinInject<SubtaskTreeRegistry>()
@@ -180,6 +204,92 @@ internal fun TaskList(
     // pointerInput node), which is the space the row indents below use.
     val density = LocalDensity.current
     var dragTask by remember { mutableStateOf<ReparentDrag?>(null) }
+
+    // Escape-cancel RETIRED (Alex 2026-11-29): the shared TaskDragControl channel and
+    // the cancellable gesture wrapper that aborted a drag mid-gesture both interfered
+    // with the reorderable library's pointer loop (second-drag hang - see
+    // CancellableDragGestureDetector.kt post-mortem). The library is used raw: Press
+    // on desktop, LongPress on touch (touch arms by holding; a plain press-and-move
+    // loses every race to the list's own scroll gesture). The only app-side drag
+    // state left is displayAtDragStart, which the split dead-drag watchdog below uses
+    // to recover a swallowed touch release.
+    val dragGestureBase = LocalTaskDragGestureBase.current
+    // Read the test seam in the composable body: .current is @Composable-only.
+    val dragGestureDetector = dragGestureBase
+        ?: if (isDesktop) DragGestureDetector.Press else DragGestureDetector.LongPress
+    var displayAtDragStart by remember { mutableStateOf(display) }
+
+    // --- Split cross-pane drag wiring (no-ops while splitDragCoordinator == null) ---
+    // Layout coordinates of the LazyColumn: the pointer observer's positions live in
+    // this node's space, so localToWindow here is the one true conversion to the
+    // window space the coordinator hit-tests in.
+    val listCoordinates = remember {
+        mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)
+    }
+    val splitAccepts by rememberUpdatedState(splitAcceptsDrops)
+    val splitDropHere by rememberUpdatedState(onSplitDropHere)
+    // Oscillation guard for the live ghost: once the ghost is inserted it occupies the
+    // pointer position (rows below it shifted down under the cursor), so a naive
+    // re-hit-test would flip targets every frame. While the pointer rests ON the ghost
+    // we hold the last hit instead of recomputing.
+    val lastSplitHit = remember {
+        mutableStateOf<org.tasks.compose.split.SplitDragCoordinator.PaneDropHit?>(null)
+    }
+    val coordinator = splitDragCoordinator
+    if (coordinator != null) {
+        // Holder pattern (same reasoning as dragStartedRef below): the coordinator may
+        // call back from another pane's pointer loop, so the handle must read the
+        // freshest state, not a captured composition's.
+        coordinator.updatePane(
+            splitPaneIndex,
+            org.tasks.compose.split.SplitDragCoordinator.PaneHandle(
+                acceptsDrops = { splitAccepts },
+                onDropHere = { taskId, parentTaskId -> splitDropHere(taskId, parentTaskId) },
+                hitTest = { window ->
+                    val coords = listCoordinates.value
+                    if (coords == null || !coords.isAttached) {
+                        null
+                    } else {
+                        val local = coords.windowToLocal(window)
+                        // Horizontal containment (device bug 2026-11-29): windowToLocal
+                        // does not clamp, and the row hit-test below is y-only — a
+                        // pointer over the NEIGHBOURING pane at the same height used to
+                        // count as a hit here, so a drag drifting back out of this pane
+                        // never cleared its target (the ghost guard then pinned the
+                        // stale hit forever, making the drag feel stuck). A point
+                        // outside the list's viewport width is not in this pane.
+                        val viewportWidth = listState.layoutInfo.viewportSize.width
+                        if (local.x < 0f || local.x > viewportWidth) {
+                            null
+                        } else {
+                        val overGhost = listState.layoutInfo.visibleItemsInfo.any {
+                            it.key == SPLIT_GHOST_KEY &&
+                                local.y >= it.offset && local.y < it.offset + it.size
+                        }
+                        if (overGhost) {
+                            lastSplitHit.value
+                        } else {
+                            hitTestSplitDrop(
+                                listState,
+                                local,
+                                displayKeys = display.map { keyOf(it) as Long },
+                                indentOf = { id ->
+                                    val si = display.firstOrNull { keyOf(it) == id }
+                                    if (si != null) tasks.getItem(si).indent else 0
+                                },
+                            )?.also { lastSplitHit.value = it }
+                        }
+                        }
+                    }
+                },
+            ),
+        )
+        androidx.compose.runtime.DisposableEffect(coordinator, splitPaneIndex) {
+            onDispose { coordinator.unregisterPane(splitPaneIndex) }
+        }
+    }
+    val splitDropTarget = coordinator?.dropTarget
+        ?.takeIf { it.paneIndex == splitPaneIndex }
     var pointerX by remember { mutableFloatStateOf(Float.NaN) }
     var dragStartPointerX by remember { mutableFloatStateOf(Float.NaN) }
     // The live indent indicator level while dragging: +1 (will become a
@@ -240,6 +350,13 @@ internal fun TaskList(
     }
 
     val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+        // Cross-pane freeze (Alex redesign 2026-11-29): while this pane's drag has a
+        // live target in ANOTHER pane (dropTarget resolves only for other panes), the
+        // source display freezes. The dragged row stays at its original position,
+        // greyed out, instead of an empty placeholder chasing the pointer's Y across
+        // the split; drifting back over this pane resumes intra-list reordering from
+        // the untouched starting order.
+        if (coordinator?.dropTarget != null) return@rememberReorderableLazyListState
         // from/to keys are the LazyColumn item keys (stable across header offsets),
         // so the data list is located by key, exactly as the library's demo does.
         val d = display.toMutableList()
@@ -251,29 +368,59 @@ internal fun TaskList(
         }
     }
 
-    // SCROLLDBG (temporary): trace listState identity, index and display size across the
-    // edit round trip to find where the scroll position is zeroed.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        println("SCROLLDBG compose id=${listState.hashCode()} idx=${listState.firstVisibleItemIndex}+${listState.firstVisibleItemScrollOffset} vis=${listState.layoutInfo.visibleItemsInfo.size} display=${display.size}")
-    }
-    androidx.compose.runtime.LaunchedEffect(listState) {
-        androidx.compose.runtime.snapshotFlow {
-            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, display.size)
-        }.collect { println("SCROLLDBG flow id=${listState.hashCode()} idx=${it.first} off=${it.second} display=${it.third}") }
-    }
-
     Box {
         LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .onGloballyPositioned { listCoordinates.value = it }
+            .pointerInput(splitPaneIndex, coordinator) {
                 awaitPointerEventScope {
                     while (true) {
                         // Non-consuming observation: the reorderable library owns the
                         // gesture; here the pointer is only tracked for the drop-zone
                         // decision and the live "into" indicator.
-                        val event = awaitPointerEvent()
+                        // Main (default) pass: pumping the Initial pass from this
+                        // observer breaks the reorderable library's drag tracking
+                        // (mid-drag moves stop driving the indent logic —
+                        // DragReorderUiTest regresses), so the release position is only
+                        // sampled best-effort here; the coordinator revalidates its
+                        // target at endDrag regardless, and the watchdog below covers
+                        // releases that never arrive at all.
+                        val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull() ?: continue
+                        // Touch dead-drag watchdog: a gesture whose up never arrived
+                        // (touch releases can be swallowed at pane boundaries) leaves
+                        // the library mid-drag with a frozen ghost/lifted row and this
+                        // pane still holding a live dragTask. Any NEW press while the
+                        // coordinator still believes a drag is in flight can only be
+                        // that stale session — recover it as a cancel (pre-drag order
+                        // restored, ghost withdrawn, no move) before handling the press.
+                        if (event.type == PointerEventType.Press &&
+                            event.changes.size == 1 &&
+                            coordinator != null && coordinator.dragging
+                        ) {
+                            if (dragTask != null) {
+                                display = displayAtDragStart
+                                dragTask = null
+                                lastSplitHit.value = null
+                            }
+                            coordinator.cancelDrag()
+                        }
+                        // Cross-pane drag: report the pointer in window space — on the
+                        // release too, so endDrag revalidates the target against the
+                        // position the finger actually lifted at. Compose's pointer
+                        // capture keeps delivering this pane's drag events even after the
+                        // pointer travels over the neighbouring pane, which is what makes
+                        // the conversion (and the coordinator hit test on the other side)
+                        // work.
+                        if (coordinator != null && dragTask != null) {
+                            listCoordinates.value?.let {
+                                val win = it.localToWindow(change.position)
+                                if (event.type != PointerEventType.Move) {
+                                }
+                                coordinator.updateDrag(win)
+                            }
+                        }
                         if (!change.pressed) continue
                         pointerX = change.position.x
                         val drag = dragTask ?: continue
@@ -302,11 +449,31 @@ internal fun TaskList(
             bottom = bottomPadding,
         ),
     ) {
+        // Live cross-pane insertion preview: while a drag from ANOTHER pane points
+        // here, a ghost row occupies the prospective slot in THIS list (real rows
+        // below it shift down — the drop lands where the ghost sits, before release).
+        val ghostHere = splitDropTarget
+        val ghostIdx = if (ghostHere != null && ghostHere.insertIndex >= 0) {
+            ghostHere.insertIndex.coerceIn(0, display.size)
+        } else {
+            -1
+        }
+        fun renderSection(i: Int): Int =
+            if (ghostIdx in 0..<i) display[i - 1] else display[i]
         items(
-            count = display.size,
-            key = { i -> keyOf(display[i]) },
+            count = display.size + if (ghostIdx >= 0) 1 else 0,
+            key = { i ->
+                if (i == ghostIdx) SPLIT_GHOST_KEY else keyOf(renderSection(i))
+            },
         ) { index ->
-            val sectionIndex = display[index]
+            if (index == ghostIdx && ghostHere != null) {
+                SplitGhostRow(
+                    title = coordinator?.sourceTaskTitle.orEmpty(),
+                    indent = ghostHere.ghostIndent,
+                )
+                return@items
+            }
+            val sectionIndex = renderSection(index)
             if (tasks.isHeader(sectionIndex)) {
                 val section = tasks.getSection(sectionIndex)
                 SectionHeader(
@@ -384,11 +551,22 @@ internal fun TaskList(
                     // delta is measured from.
                     dragStartPointerX = pointerX
                     dragTask = ReparentDrag(task.id, display.indexOf(sectionIndex))
+                    lastSplitHit.value = null
+                    // Snapshot the pre-drag order for the split dead-drag watchdog.
+                    displayAtDragStart = display
+                    coordinator?.beginDrag(splitPaneIndex, task.id, task.title.orEmpty())
                 }
-                dragStoppedRef.value = {
+                dragStoppedRef.value = dragStopped@{
                     dragIndentLevel = 0
                     val drag = dragTask
                     dragTask = null
+                    // Cross-pane release wins over the intra-list decision: the
+                    // coordinator routes the move to the target pane (TaskMover, at the
+                    // split scene); the source's visual settle-back happens on the data
+                    // reload, exactly like a planner-rejected drop.
+                    if (coordinator?.endDrag() == true) {
+                        return@dragStopped
+                    }
                     // Look the task and its settled position up FRESH from the
                     // current display and data source, keyed by the task id (the
                     // holder makes this run in the current composition's scope even
@@ -423,9 +601,20 @@ internal fun TaskList(
                 val handle = Modifier.draggableHandle(
                     onDragStarted = { dragStartedRef.value(it) },
                     onDragStopped = { dragStoppedRef.value() },
+                    dragGestureDetector = dragGestureDetector,
                 )
+                // Cross-pane carry (redesign 2026-11-29): once the pointer rests over
+                // ANOTHER pane (dropTarget resolves only for other panes), this row
+                // stays at its original position (the onMove freeze above holds the
+                // order) and greys out — the home list visibly "holds" the task while
+                // the target pane previews the insertion. Drifting back over this pane
+                // restores full strength and intra-list dragging continues from here.
+                val draggedAway = isDragging && coordinator?.dropTarget != null
                 Surface(
-                    shadowElevation = elevation,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = if (draggedAway) 0.35f else 1f }
+                        .then(if (draggedAway) Modifier.testTag(SPLIT_ROW_AWAY_TAG) else Modifier),
+                    shadowElevation = if (draggedAway) 0.dp else elevation,
                     color = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     } else {
@@ -466,6 +655,117 @@ internal fun TaskList(
         }
         }
     }
+}
+
+/** LazyColumn key of the cross-pane ghost row (no task id can collide with it). */
+internal const val SPLIT_GHOST_KEY = Long.MIN_VALUE
+
+/** Test tag on the ghost row rendered in the target pane. */
+internal const val SPLIT_GHOST_TAG = "split-ghost-row"
+
+/** Test tag on a source row hidden while the pointer is over another pane. */
+internal const val SPLIT_ROW_AWAY_TAG = "split-row-away"
+
+/**
+ * The live insertion preview in the target pane (P2.1): a row-height placeholder at the
+ * prospective drop slot, carrying the dragged task's title, so the future position is
+ * unambiguous BEFORE release. Row-height and real-list geometry (indent, handle/checkbox
+ * slots) so rows below genuinely make room; released drops replace it with the real row.
+ */
+@Composable
+private fun SplitGhostRow(title: String, indent: Int) {
+    // Same lift treatment as the intra-column dragged row (TaskList's ReorderableItem):
+    // elevated surfaceContainerHighest surface, so a cross-pane drop previews exactly
+    // like a within-column drag - the title rides in a lifted row and the real rows
+    // below shift out of its way.
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(SPLIT_GHOST_TAG),
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = (INDENT_STEP_DP * indent).dp)
+                .defaultMinSize(minHeight = 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // handle + checkbox slots, matching TaskRow's leading metrics
+            Spacer(Modifier.width(96.dp))
+            Text(
+                text = title,
+                maxLines = 1,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 16.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Split cross-pane hit test in one pane's list space: window→local conversion happens
+ * at the caller (pane layout coordinates); here the pointer position maps through the
+ * lazy list's viewport. A row hit returns that row's task as the prospective parent
+ * (item keys are task ids; header keys are non-positive and count as background) plus
+ * the ghost insertion geometry: the slot AFTER the parent's whole subtree (matching
+ * TaskMover's append-as-last-child), at parent indent + 1. Empty area inside the
+ * content region is a list-root drop (parent 0L) appending at the end, indent 0.
+ * Null = outside this pane (or above the content start, i.e. the top bar region, which
+ * must not read as a drop target).
+ */
+internal fun hitTestSplitDrop(
+    listState: LazyListState,
+    local: Offset,
+    displayKeys: List<Long> = emptyList(),
+    indentOf: (Long) -> Int = { 0 },
+): org.tasks.compose.split.SplitDragCoordinator.PaneDropHit? {
+    val info = listState.layoutInfo
+    val viewport = info.viewportSize
+    if (local.x < 0f || local.x > viewport.width || local.y < 0f || local.y > viewport.height) {
+        return null
+    }
+    val item = info.visibleItemsInfo.firstOrNull { local.y >= it.offset && local.y < it.offset + it.size }
+    if (item != null) {
+        val key = item.key as? Long
+        if (key != null && key > 0L) {
+            val parentIndex = displayKeys.indexOf(key)
+            var insertIndex = -1
+            var ghostIndent = 0
+            if (parentIndex >= 0) {
+                val parentIndent = indentOf(key)
+                var j = parentIndex + 1
+                while (j < displayKeys.size &&
+                    displayKeys[j] > 0L &&
+                    indentOf(displayKeys[j]) > parentIndent
+                ) {
+                    j++
+                }
+                insertIndex = j
+                ghostIndent = parentIndent + 1
+            }
+            return org.tasks.compose.split.SplitDragCoordinator.PaneDropHit(
+                parentTaskId = key,
+                insertIndex = insertIndex,
+                ghostIndent = ghostIndent,
+            )
+        }
+    }
+    // Background zone: below the first content row (so the top-bar band is inert) —
+    // a root drop, ghosted at the very end of the list.
+    val contentStart = info.visibleItemsInfo.firstOrNull()?.offset ?: 0
+    if (local.y < contentStart) {
+        return null
+    }
+    return org.tasks.compose.split.SplitDragCoordinator.PaneDropHit(
+        parentTaskId = 0L,
+        insertIndex = displayKeys.size,
+        ghostIndent = 0,
+    )
 }
 
 /** The task being dragged and the display position it left from. */

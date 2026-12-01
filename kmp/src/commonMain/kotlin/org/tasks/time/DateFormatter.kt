@@ -34,22 +34,23 @@ class DateFormatter internal constructor(
         alwaysDisplayFullDate: Boolean = false,
         lowercase: Boolean = false,
     ): String {
-        if (alwaysDisplayFullDate || !isWithinSixDays(date)) {
+        val suffix = deltaSuffix(date)
+        if (alwaysDisplayFullDate || DateFormatPreferences.alwaysDisplayFullDate.value || !isWithinSixDays(date)) {
             return if (hasDueTime(date))
-                fullDateTime(date, style)
+                fullDateTime(date, style) + suffix
             else
-                fullDate(date, style)
+                fullDate(date, style) + suffix
         }
 
         val day = relativeDay(date, isAbbreviated(style), lowercase)
         return if (hasDueTime(date)) {
             val time = time(date)
             if (currentTimeMillis().startOfDay() == date.startOfDay())
-                time
+                time + suffix
             else
-                "$day $time"
+                "$day $time" + suffix
         } else {
-            day
+            day + suffix
         }
     }
 
@@ -58,12 +59,40 @@ class DateFormatter internal constructor(
         style: DateStyle = DateStyle.MEDIUM,
         alwaysDisplayFullDate: Boolean = false,
         lowercase: Boolean = false,
-    ): String =
-        if (alwaysDisplayFullDate || !isWithinSixDays(date)) {
-            fullDate(date, style)
+    ): String {
+        val suffix = deltaSuffix(date)
+        return if (alwaysDisplayFullDate || DateFormatPreferences.alwaysDisplayFullDate.value || !isWithinSixDays(date)) {
+            fullDate(date, style) + suffix
         } else {
-            relativeDay(date, isAbbreviated(style), lowercase)
+            relativeDay(date, isAbbreviated(style), lowercase) + suffix
         }
+    }
+
+    /**
+     * Time-blindness delta suffix: " (+3h)"/" (-2h)" for today's timed dates,
+     * " (+Nd)"/" (-Nd)" for day deltas. Empty when time-blind labels are off,
+     * when the day delta is zero (plain "Today"), or for untimed today dates.
+     */
+    private fun deltaSuffix(date: Long): String {
+        if (!DateFormatPreferences.timeBlindLabels.value) return ""
+        val now = currentTimeMillis()
+        if (hasDueTime(date) && date.startOfDay() == now.startOfDay()) {
+            // Minute-aligned difference: due times have minute precision (the
+            // due-time flag occupies the sub-minute bits), so seconds of "now"
+            // must not skew the displayed delta.
+            val diff = (date - date % 60_000L) - (now - now % 60_000L)
+            val abs = abs(diff)
+            val sign = if (diff >= 0) "+" else "-"
+            return if (abs < 3_600_000L) {
+                val minutes = (abs / 60_000L).coerceAtLeast(1L)
+                " ($sign${minutes}m)"
+            } else {
+                " ($sign${abs / 3_600_000L}h)"
+            }
+        }
+        val days = (date.startOfDay() - now.startOfDay()) / ONE_DAY
+        return if (days == 0L) "" else " (${if (days > 0) "+" else "-"}${abs(days)}d)"
+    }
 
     fun fullDate(date: Long, style: DateStyle = DateStyle.LONG): String =
         stripYear(platform.date(date, style), currentTimeMillis().year)

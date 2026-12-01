@@ -1,8 +1,10 @@
 package org.tasks.compose.tasklist
 
+import org.tasks.data.ProjectRules
 import org.tasks.data.TaskContainer
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.dao.TaskDao
+import org.tasks.data.hasRule
 import org.tasks.tasklist.SectionedDataSource
 
 /**
@@ -409,6 +411,14 @@ internal class CaldavTaskReorderer(
     private val caldavDao: CaldavDao,
     private val taskDao: TaskDao,
 ) {
+    /**
+     * A `sequential` project locks the order of its direct subtasks (spec O8): reorder
+     * moves within it are refused (the row snaps back), and tasks joining it are
+     * appended to the end — reparentMove already appends, outdentMove clamps below.
+     */
+    private suspend fun isSequentialParent(parentId: Long): Boolean =
+        parentId > 0 && taskDao.fetch(parentId)?.projectRules?.hasRule(ProjectRules.SEQUENTIAL) == true
+
     suspend fun move(
         dataSource: SectionedDataSource,
         deletions: Map<String, Boolean>,
@@ -416,6 +426,7 @@ internal class CaldavTaskReorderer(
         up: Boolean,
     ): Boolean {
         val plan = dataSource.planManualSortMove(deletions, taskId, up) ?: return false
+        if (isSequentialParent(plan.task.parent)) return false
         caldavDao.move(
             task = plan.task,
             previousParent = plan.task.parent,
@@ -437,6 +448,7 @@ internal class CaldavTaskReorderer(
         dropIndex: Int,
     ): Boolean {
         val plan = dataSource.planManualSortDrop(deletions, taskId, dropIndex) ?: return false
+        if (isSequentialParent(plan.task.parent)) return false
         caldavDao.move(
             task = plan.task,
             previousParent = plan.task.parent,
@@ -483,7 +495,13 @@ internal class CaldavTaskReorderer(
         dropIndex: Int,
     ): Boolean {
         val plan = dataSource.planManualSortOutdent(deletions, taskId, dropIndex) ?: return false
-        return commitParentChange(plan.task, plan.newParent, plan.newPosition)
+        val newPosition =
+            if (isSequentialParent(plan.newParent)) {
+                plan.task.caldav?.let { caldavDao.findLastTask(it, plan.newParent)?.plus(1) } ?: plan.newPosition
+            } else {
+                plan.newPosition
+            }
+        return commitParentChange(plan.task, plan.newParent, newPosition)
     }
 
     private suspend fun commitParentChange(

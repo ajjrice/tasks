@@ -6,6 +6,8 @@ import platform.UIKit.UIApplicationOpenSettingsURLString
 
 actual val isDesktop = false
 
+actual val isAndroid = false
+
 actual fun restartApplication() {}
 
 actual fun openSystemNotificationSettings() {

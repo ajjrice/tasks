@@ -5,10 +5,12 @@
  */
 package com.todoroo.astrid.activity
 
+import org.tasks.data.dao.tasksOrgAccount
 import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat.getParcelableExtra
+import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -44,9 +47,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.todoroo.astrid.adapter.SubheaderClickHandler
 import com.todoroo.astrid.gtasks.auth.GtasksLoginActivity
 import com.todoroo.astrid.service.TaskCreator
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -56,39 +61,43 @@ import org.tasks.R
 import org.tasks.TasksApplication.Companion.IS_GOOGLE_PLAY
 import org.tasks.analytics.Constants
 import org.tasks.analytics.Firebase
-import org.tasks.analytics.logCloudOnboarding
 import org.tasks.auth.SignInActivity
 import org.tasks.auth.TasksServerEnvironment
+import org.tasks.billing.GitHubSponsorClient
 import org.tasks.billing.Inventory
+import org.tasks.billing.Paywall
+import org.tasks.billing.PaywallCompletion
 import org.tasks.billing.PurchaseActivity
-import org.tasks.billing.PurchaseActivityViewModel
-import org.tasks.billing.maybeTriggerCloudOnboarding
+import org.tasks.billing.StoreBillingProvider
+import org.tasks.billing.StripePurchases
+import org.tasks.billing.SubscriptionProvider
 import org.tasks.caldav.BaseCaldavCalendarSettingsActivity
 import org.tasks.caldav.CaldavSignInActivity
 import org.tasks.compose.AddAccountDestination
 import org.tasks.compose.HomeDestination
 import org.tasks.compose.ImportTasksViewModel
 import org.tasks.compose.PurchaseDestination
-import org.tasks.compose.PurchaseScreen
 import org.tasks.compose.SubscriptionOnboardingDestination
+import org.tasks.compose.DEFAULT_SIGN_IN_PROVIDERS
 import org.tasks.compose.SubscriptionOnboardingScreen
 import org.tasks.compose.TosUpdateDialog
+import org.tasks.compose.UPGRADING_SCREEN_DELAY_MS
+import org.tasks.compose.UpgradingScreen
 import org.tasks.compose.WelcomeDestination
 import org.tasks.compose.WelcomeScreen
 import org.tasks.compose.accounts.AddAccountScreenWrapper
 import org.tasks.compose.accounts.AddAccountViewModel
 import org.tasks.compose.accounts.Platform
-import org.tasks.compose.accounts.featureTitle
 import org.tasks.compose.accounts.openUrl
 import org.tasks.compose.home.HomeScreen
 import org.tasks.compose.navigateClearingBackStack
+import org.tasks.compose.popBackStackIfCurrent
 import org.tasks.viewmodel.OnboardingNavigation
 import org.tasks.viewmodel.OnboardingScreen
 import org.tasks.data.dao.AlarmDao
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.dao.LocationDao
 import org.tasks.data.dao.TagDataDao
-import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.Task
 import org.tasks.data.listSettingsClass
 import org.tasks.data.newLocalAccount
@@ -102,6 +111,7 @@ import org.tasks.extensions.flagsToString
 import org.tasks.extensions.isFromHistory
 import org.tasks.files.FileHelper
 import org.tasks.filters.Filter
+import org.tasks.injection.upgradeState
 import org.tasks.jobs.WorkManager
 import org.tasks.preferences.DefaultFilterProvider
 import org.tasks.preferences.Preferences
@@ -133,18 +143,33 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var tasksPreferences: TasksPreferences
     @Inject lateinit var serverEnvironment: TasksServerEnvironment
     @Inject lateinit var configuration: PlatformConfiguration
+    @Inject lateinit var stripePurchases: Lazy<StripePurchases>
+    @Inject lateinit var subscriptionProvider: SubscriptionProvider
+    @Inject lateinit var paywallCompletion: PaywallCompletion
+    @JvmField @Inject var gitHubSponsorClient: GitHubSponsorClient? = null
+    @JvmField @Inject var storeBillingProvider: StoreBillingProvider? = null
 
     private val viewModel: MainActivityViewModel by viewModels()
     private var currentNightMode = 0
     private var currentPro = false
     private var actionMode: ActionMode? = null
     private var isReady = false
+    private var upgrading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        upgrading = applicationContext.upgradeState.isUpgrading
+        super.onCreate(if (upgrading) null else savedInstanceState)
         theme.themeBase.set(this)
         val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { !isReady }
+        if (upgrading) {
+            showUpgrading(splashScreen)
+        } else {
+            splashScreen.setKeepOnScreenCondition { !isReady }
+            setUpContent()
+        }
+    }
+
+    private fun setUpContent() {
         currentNightMode = nightMode
         currentPro = inventory.hasPro
 
@@ -203,7 +228,12 @@ class MainActivity : AppCompatActivity() {
                     if (routing.logOnboardingComplete) {
                         viewModel.logOnboardingComplete()
                     }
-                    routing.ready?.let { isReady = it }
+                    routing.ready?.let {
+                        if (it && !isReady) {
+                            Timber.d("Releasing splash screen")
+                        }
+                        isReady = it
+                    }
                 }
 
                 LifecycleResumeEffect(Unit) {
@@ -280,7 +310,7 @@ class MainActivity : AppCompatActivity() {
                         val microsoftVM: MicrosoftSignInViewModel = hiltViewModel()
                         LaunchedEffect(Unit) {
                             addAccountViewModel.accountAdded.collect {
-                                navController.popBackStack()
+                                navController.popBackStackIfCurrent(backStackEntry)
                             }
                         }
                         val syncLauncher =
@@ -329,7 +359,6 @@ class MainActivity : AppCompatActivity() {
                             navController.navigate(
                                 PurchaseDestination(
                                     nameYourPrice = nameYourPrice,
-                                    feature = platform.featureTitle,
                                     source = platform.name,
                                 )
                             )
@@ -344,7 +373,9 @@ class MainActivity : AppCompatActivity() {
                                         Platform.CALDAV,
                                         Platform.ETEBASE -> doSignIn(platform)
                                         Platform.DAVX5 -> doOpenUrl(platform)
-                                        else -> {}
+                                        Platform.TASKS_ORG,
+                                        Platform.GOOGLE_TASKS,
+                                        Platform.MICROSOFT -> {}
                                     }
                                 }
                             }
@@ -364,9 +395,8 @@ class MainActivity : AppCompatActivity() {
                                         } else {
                                             syncLauncher.launch(
                                                 Intent(this@MainActivity, PurchaseActivity::class.java)
-                                                    .putExtra(PurchaseActivityViewModel.EXTRA_NAME_YOUR_PRICE, false)
-                                                    .putExtra(PurchaseActivityViewModel.EXTRA_FEATURE, Platform.TASKS_ORG.featureTitle)
-                                                    .putExtra(PurchaseActivityViewModel.EXTRA_SOURCE, Platform.TASKS_ORG.name)
+                                                    .putExtra(PurchaseActivity.EXTRA_NAME_YOUR_PRICE, false)
+                                                    .putExtra(PurchaseActivity.EXTRA_SOURCE, Platform.TASKS_ORG.name)
                                             )
                                         }
                                     }
@@ -400,25 +430,27 @@ class MainActivity : AppCompatActivity() {
                             },
                         )
                     }
-                    composable<PurchaseDestination> {
-                        PurchaseScreen(
+                    composable<PurchaseDestination> { entry ->
+                        val destination = entry.toRoute<PurchaseDestination>()
+                        Paywall(
+                            nameYourPrice = destination.nameYourPrice,
+                            source = destination.source,
+                            configuration = configuration,
+                            inventory = inventory,
+                            subscriptionProvider = subscriptionProvider,
+                            stripePurchases = stripePurchases.get(),
+                            storeBillingProvider = storeBillingProvider,
+                            gitHubSponsorClient = gitHubSponsorClient,
+                            firebase = firebase,
+                            completion = paywallCompletion,
+                            tasksPreferences = tasksPreferences,
                             onBack = { navController.popBackStack() },
                             onPurchased = {
-                                lifecycleScope.launch {
-                                    maybeTriggerCloudOnboarding(inventory.hasTasksSubscription, caldavDao, tasksPreferences, firebase::logCloudOnboarding)
-                                }
                                 navController.previousBackStackEntry
                                     ?.savedStateHandle
                                     ?.set("purchased", true)
                                 navController.popBackStack()
                             },
-                            onSignIn = {
-                                navController.previousBackStackEntry
-                                    ?.savedStateHandle
-                                    ?.set("purchased", true)
-                                navController.popBackStack()
-                            },
-                            existingSubscriber = inventory.hasPro && !inventory.hasTasksSubscription,
                         )
                     }
                     composable<SubscriptionOnboardingDestination> {
@@ -450,19 +482,19 @@ class MainActivity : AppCompatActivity() {
                         SubscriptionOnboardingScreen(
                             step = currentStep,
                             showConfetti = true,
-                            onSignIn = {
-                                Timber.d("CloudOnboarding: launching SignInActivity")
+                            providers = DEFAULT_SIGN_IN_PROVIDERS,
+                            onSignIn = { provider ->
+                                Timber.d("CloudOnboarding: launching SignInActivity with $provider")
                                 onboardingViewModel.onSignInClicked()
                                 startActivity(
                                     Intent(this@MainActivity, SignInActivity::class.java)
+                                        .putExtra(SignInActivity.EXTRA_PROVIDER, provider.name)
                                 )
                             },
                             onCreateList = {
                                 Timber.d("CloudOnboarding: onCreateList -> new Tasks.org list")
                                 lifecycleScope.launch {
-                                    val tasksAccount = caldavDao
-                                        .getAccounts(CaldavAccount.TYPE_TASKS)
-                                        .firstOrNull()
+                                    val tasksAccount = caldavDao.tasksOrgAccount()
                                     if (tasksAccount == null) {
                                         Timber.w("CloudOnboarding: onCreateList but no tasks.org account found")
                                         return@launch
@@ -575,7 +607,33 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         logIntent("onNewIntent")
+        if (upgrading) {
+            return
+        }
         handleIntent()
+    }
+
+    private fun showUpgrading(splashScreen: SplashScreen) {
+        Timber.i("Upgrade in progress")
+        val upgradeState = applicationContext.upgradeState
+        val revealAt = SystemClock.uptimeMillis() + UPGRADING_SCREEN_DELAY_MS
+        splashScreen.setKeepOnScreenCondition {
+            if (upgrading) SystemClock.uptimeMillis() < revealAt else !isReady
+        }
+        setContent {
+            TasksTheme(
+                theme = theme.themeBase.index,
+                primary = theme.themeColor.primaryColor,
+            ) {
+                UpgradingScreen(revealAfterMs = 0)
+            }
+        }
+        lifecycleScope.launch {
+            upgradeState.awaitReady("MainActivity")
+            Timber.i("Upgrade complete, showing task list")
+            upgrading = false
+            setUpContent()
+        }
     }
 
     private suspend fun getTaskToLoad(filter: Filter?): Task? = when {
@@ -626,6 +684,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         Timber.d("onResume")
+        if (upgrading) {
+            return
+        }
         if (currentNightMode != nightMode || currentPro != inventory.hasPro) {
             restartActivity()
             return

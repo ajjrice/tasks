@@ -346,4 +346,71 @@ class SubtaskFoldingTest : TaskListTest() {
         assertEquals(listOf(PARENT, DONE, TODO), titles(atBottom = false))
         assertEquals(1, row(DONE, atBottom = false).indent)
     }
+
+    @Test
+    fun expandingAllReachesABranchHiddenUnderAFoldedAncestor() = runBlocking {
+        val parent = newTask(PARENT)
+        val mid = newTask(TODO, parent = parent.id)
+        newTask("grandchild", parent = mid.id)
+        taskDao.setCollapsed(listOf(parent.id), true)
+        taskDao.setCollapsed(listOf(mid.id), true)
+        assertTrue(taskDao.fetch(mid.id)!!.isCollapsed)
+
+        taskDao.setCollapsed(preferences(), filter, collapsed = false)
+
+        assertFalse(taskDao.fetch(parent.id)!!.isCollapsed)
+        assertFalse("mid was invisible to a showCollapsed=false fetch", taskDao.fetch(mid.id)!!.isCollapsed)
+    }
+
+    @Test
+    fun collapsingAllFoldsEveryBranchIncludingHiddenOnes() = runBlocking {
+        val parent = newTask(PARENT)
+        val mid = newTask(TODO, parent = parent.id)
+        newTask("grandchild", parent = mid.id)
+        taskDao.setCollapsed(listOf(mid.id), true)
+
+        taskDao.setCollapsed(preferences(), filter, collapsed = true)
+
+        assertTrue(taskDao.fetch(parent.id)!!.isCollapsed)
+        assertTrue(taskDao.fetch(mid.id)!!.isCollapsed)
+    }
+
+    @Test
+    fun levelFoldOpensTopBranchesAndFoldsEverythingDeeper() = runBlocking {
+        val root = newTask(PARENT)
+        val mid = newTask(TODO, parent = root.id)
+        newTask("grandchild", parent = mid.id)
+
+        taskDao.setCollapsedToLevel(preferences(), filter, level = 1)
+
+        assertFalse(taskDao.fetch(root.id)!!.isCollapsed)
+        assertTrue(taskDao.fetch(mid.id)!!.isCollapsed)
+    }
+
+    @Test
+    fun levelFoldTwoKeepsGrandchildrenVisible() = runBlocking {
+        val root = newTask(PARENT)
+        val mid = newTask(TODO, parent = root.id)
+        val leaf = newTask("grandchild", parent = mid.id)
+        newTask("great-grandchild", parent = leaf.id)
+
+        taskDao.setCollapsedToLevel(preferences(), filter, level = 2)
+
+        assertFalse(taskDao.fetch(root.id)!!.isCollapsed)
+        assertFalse(taskDao.fetch(mid.id)!!.isCollapsed)
+        assertTrue(taskDao.fetch(leaf.id)!!.isCollapsed)
+    }
+
+    @Test
+    fun levelFoldReachesBranchesHiddenUnderAFoldedAncestor() = runBlocking {
+        val root = newTask(PARENT)
+        val mid = newTask(TODO, parent = root.id)
+        newTask("grandchild", parent = mid.id)
+        taskDao.setCollapsed(listOf(root.id), true)
+
+        taskDao.setCollapsedToLevel(preferences(), filter, level = 2)
+
+        assertFalse(taskDao.fetch(root.id)!!.isCollapsed)
+        assertFalse(taskDao.fetch(mid.id)!!.isCollapsed)
+    }
 }

@@ -23,7 +23,6 @@ import org.tasks.service.TaskDeleter
 import org.tasks.data.dao.DirtyDao
 import io.ktor.client.HttpClient
 import io.ktor.http.Headers
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
@@ -32,12 +31,14 @@ import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.password_required
 import tasks.kmp.generated.resources.subscription_required
 import org.tasks.analytics.AnalyticsEvents.INITIAL_SYNC_COMPLETE
+import org.tasks.analytics.AnalyticsEvents.PARAM_SERVER_TYPE
 import org.tasks.analytics.AnalyticsEvents.PARAM_TASK_COUNT
 import org.tasks.analytics.AnalyticsEvents.PARAM_TYPE
 import org.tasks.analytics.AnalyticsEvents.SYNC_NOT_FOUND
 import org.tasks.analytics.AnalyticsEvents.SYNC_UNKNOWN_ACCESS
 import org.tasks.analytics.Constants
 import org.tasks.analytics.Reporting
+import org.tasks.analytics.serverTypeName
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.iCalendar.Companion.fromVtodo
@@ -81,6 +82,7 @@ import org.tasks.data.entity.CaldavTask
 import org.tasks.data.entity.PrincipalAccess
 import org.tasks.data.entity.Task
 import org.tasks.http.NetworkException
+import org.tasks.http.httpStatusMessage
 import co.touchlab.kermit.Logger
 import kotlinx.io.IOException
 
@@ -123,6 +125,7 @@ class CaldavSynchronizer(
                 reporting.logEvent(
                     INITIAL_SYNC_COMPLETE,
                     PARAM_TYPE to syncType,
+                    PARAM_SERVER_TYPE to account.serverTypeName,
                     PARAM_TASK_COUNT to taskCount
                 )
             }
@@ -149,7 +152,7 @@ class CaldavSynchronizer(
         } catch (e: HttpException) {
             when(e.statusCode) {
                 402, 405, 451, in 500..599 -> {}
-                else -> { reporting.reportException(e) }
+                else -> { reporting.reportException(CaldavHttpError(account.serverType, e)) }
             }
             Logger.e(e) { "$account: ${e.message}" }
             setError(account, e.displayMessage)
@@ -187,7 +190,7 @@ class CaldavSynchronizer(
             account.serverType = serverType
             caldavDao.update(account)
         }
-        val urls = resources.map { it.href.toString() }.toHashSet()
+        val urls = resources.map { it.href.canonical().toString() }.toHashSet()
         for (calendar in caldavDao.findDeletedCalendars(account.uuid!!, ArrayList(urls))) {
             if (isDeletedRemotely(caldavClient, calendar)) {
                 taskDeleter.delete(calendar)
@@ -199,7 +202,7 @@ class CaldavSynchronizer(
             null
         }
         for (resource in resources) {
-            val url = resource.href.toString()
+            val url = resource.href.canonical().toString()
             var calendar = caldavDao.getCalendarByUrl(account.uuid!!, url)
             val remoteName = resource[DisplayName::class]!!.displayName
             val color = resource[CalendarColor::class]?.color ?: 0
@@ -345,9 +348,13 @@ class CaldavSynchronizer(
         val changed = members.filter { vCard: Response ->
             val eTag = vCard[GetETag::class]?.eTag
             if (eTag.isNullOrBlank()) {
+                Logger.w(TAG) { "Skipping ${vCard.href}, no etag in the calendar-query response" }
                 return@filter false
             }
             eTag != caldavDao.getTask(caldavCalendar.uuid!!, vCard.hrefName())?.etag
+        }
+        Logger.d(TAG) {
+            "calendar-query returned ${members.size} member(s), ${changed.size} changed"
         }
         val unusable = mutableListOf<Url>()
         for (items in changed.chunked(30)) {
@@ -559,14 +566,7 @@ class CaldavSynchronizer(
         private val GONE_STATUSES = setOf(403, 404, 410)
 
         private val HttpException.displayMessage: String
-            get() = HttpStatusCode
-                .fromValue(statusCode)
-                .description
-                .takeIf { it.isNotBlank() && it != UNKNOWN_STATUS }
-                ?.let { "HTTP $statusCode - $it" }
-                ?: "HTTP $statusCode"
-
-        private const val UNKNOWN_STATUS = "Unknown Status Code"
+            get() = httpStatusMessage(statusCode)
 
         val Response.ctag: String?
             get() = this[SyncToken::class]?.token ?: this[GetCTag::class]?.cTag

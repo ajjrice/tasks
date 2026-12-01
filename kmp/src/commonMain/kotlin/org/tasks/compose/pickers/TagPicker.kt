@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -48,21 +47,23 @@ import tasks.kmp.generated.resources.new_tag
 fun TagPicker(
     viewModel: TagPickerViewModel,
     onBackClicked: () -> Unit,
+    onPickSingle: () -> Unit,
     getTagIcon: (TagData) -> String,
     getTagColor: (TagData) -> Color,
 ) {
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.systemBars)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 TagSearchBar(viewModel, onBackClicked)
             }
-            Box(modifier = Modifier.weight(1f)) {
+            Box {
                 PickerBox(
                     viewModel = viewModel,
+                    onPickSingle = onPickSingle,
                     getTagIcon = getTagIcon,
                     getTagColor = getTagColor,
                 )
@@ -117,6 +118,7 @@ private fun TagSearchBar(
 @Composable
 private fun PickerBox(
     viewModel: TagPickerViewModel,
+    onPickSingle: () -> Unit,
     getTagIcon: (TagData) -> String,
     getTagColor: (TagData) -> Color,
 ) {
@@ -126,8 +128,17 @@ private fun PickerBox(
         }
     }
 
+    // Name click = fast path: add this tag to the selection (other tags stay;
+    // unchecking stays a checkbox action) and close the picker immediately.
+    val onNameClick: (TagData) -> Unit = { tag ->
+        viewModel.viewModelScope.launch {
+            viewModel.pickAdditional(tag)
+            onPickSingle()
+        }
+    }
+
     val newItem: (String) -> Unit = {
-        viewModel.viewModelScope.launch { viewModel.createNew(it); viewModel.search("") }
+        viewModel.viewModelScope.launch { viewModel.createNew(it); onPickSingle() }
     }
 
     LazyColumn {
@@ -149,7 +160,7 @@ private fun PickerBox(
                 icon = getTagIcon(it),
                 iconColor = getTagColor(it),
                 text = it.name!!,
-                onClick = clickChecked
+                onClick = { onNameClick(it) }
             ) {
                 TriStateCheckbox(
                     modifier = Modifier.padding(6.dp),

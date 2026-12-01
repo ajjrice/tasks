@@ -51,6 +51,7 @@ import tasks.kmp.generated.resources.sort_list
 import tasks.kmp.generated.resources.sort_not_available
 import tasks.kmp.generated.resources.show_completed_subtasks
 import tasks.kmp.generated.resources.sort_sorting
+import tasks.kmp.generated.resources.show_blocked
 import tasks.kmp.generated.resources.show_completed
 import tasks.kmp.generated.resources.show_unstarted
 import tasks.kmp.generated.resources.subtasks
@@ -213,6 +214,7 @@ fun BottomSheetContent(
     showCompleted: Boolean,
     showCompletedSubtasks: Boolean,
     showHidden: Boolean,
+    showBlocked: Boolean,
     showCompletedAndHiddenOptions: Boolean,
     completedAndHiddenEnabled: Boolean,
     setSortAscending: (Boolean) -> Unit,
@@ -223,6 +225,7 @@ fun BottomSheetContent(
     setShowCompleted: (Boolean) -> Unit,
     setShowCompletedSubtasks: (Boolean) -> Unit,
     setShowHidden: (Boolean) -> Unit,
+    setShowBlocked: (Boolean) -> Unit,
     clickGroupMode: () -> Unit,
     clickSortMode: () -> Unit,
     clickCompletedMode: () -> Unit,
@@ -279,6 +282,12 @@ fun BottomSheetContent(
                 onCheckedChange = setShowCompleted,
             )
         }
+        HorizontalDivider()
+        SwitchRow(
+            title = Res.string.show_blocked,
+            checked = showBlocked,
+            onCheckedChange = setShowBlocked,
+        )
         val showCompletedSection =
             !showCompletedAndHiddenOptions || !completedAndHiddenEnabled || showCompleted
         if (showCompletedSection) {

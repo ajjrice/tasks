@@ -3,7 +3,6 @@ package org.tasks.di
 import androidx.room3.Room
 import com.todoroo.astrid.service.CommonUpgrades
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.factoryOf
@@ -27,7 +26,9 @@ import org.tasks.auth.IosSignInHandler
 import org.tasks.auth.OAuthFlow
 import org.tasks.auth.SignInHandler
 import org.tasks.auth.TasksOAuthClient
+import org.tasks.billing.BillingProvider
 import org.tasks.billing.EntitlementSubscriptionProvider
+import org.tasks.billing.debugProFlow
 import org.tasks.billing.PurchaseEntitlement
 import org.tasks.billing.SubscriptionProvider
 import org.tasks.caldav.CaldavClientFactory
@@ -43,6 +44,7 @@ import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.Task
 import org.tasks.fcm.ApnsTokenProvider
 import org.tasks.fcm.FcmTokenProvider
+import org.tasks.auth.oauthDefaults
 import org.tasks.http.DarwinKtorClientFactory
 import org.tasks.http.KtorClientFactory
 import org.tasks.jobs.BackgroundWork
@@ -81,6 +83,7 @@ actual fun platformModule(): Module = module {
             supportsCaldav = true,
             supportsNotifications = false,
             supportsLogExport = true,
+            billingProvider = BillingProvider.STRIPE,
             appStore = AppStore.APP_STORE,
             thirdPartySyncRequiresPro = true,
         )
@@ -103,7 +106,7 @@ actual fun platformModule(): Module = module {
             .build()
     }
     single { TasksPreferences(createDataStore { "$documentsPath/$dataStoreFileName" }) }
-    factory { Upgrader(get(), CommonUpgrades.all(get())) }
+    factory { Upgrader(get(), get(), CommonUpgrades.all(get(), get(), get())) }
     factory { FileStorage(documentsPath) }
     factoryOf(::VtodoCache)
     single<Encryption> { SecureEnclaveEncryption() }
@@ -123,9 +126,14 @@ actual fun platformModule(): Module = module {
     }
     single<FcmTokenProvider> { get<ApnsTokenProvider>() }
     factory<CaldavClientFactory> { get<CaldavClientProvider>() }
-    single { TasksOAuthClient() }
+    single {
+        val factory = get<KtorClientFactory>()
+        TasksOAuthClient { factory.newClient { oauthDefaults() } }
+    }
     factory<OAuthFlow> { IosOAuthFlow(get(), get()) }
-    factory<SignInHandler> { IosSignInHandler(get(), get(), get(), get(), get(), get(), get()) }
+    factory<SignInHandler>(PlatformSignInHandler) {
+        IosSignInHandler(get(), get(), get(), get(), get(), get(), get(), get())
+    }
     single {
         PurchaseEntitlement(
             dataDir = documentsPath,
@@ -134,22 +142,17 @@ actual fun platformModule(): Module = module {
             serverEnvironment = get(),
             scope = get(),
             json = get(),
-            syncAdapters = get(),
+            syncAdapters = { get() },
         ).also { it.initialize() }
     }
     single<SubscriptionProvider> {
-        val tasksPreferences = get<TasksPreferences>()
         EntitlementSubscriptionProvider(
             entitlement = get(),
-            debugPro = if (TasksBuildConfig.DEBUG) {
-                tasksPreferences.flow(TasksPreferences.debugPro, false)
-            } else {
-                flowOf(false)
-            },
+            debugPro = get<TasksPreferences>().debugProFlow,
         )
     }
     single {
-        SyncRunner(get(), get(), { get() }, get()) { pass ->
+        SyncRunner(get(), get(), get(), { get() }, get()) { pass ->
             val synchronizer = get<CaldavSynchronizer>()
             pass.accounts(CaldavAccount.TYPE_CALDAV, CaldavAccount.TYPE_TASKS).forEach { account ->
                 synchronizer.sync(account, hasPro = pass.hasPro)
@@ -185,10 +188,10 @@ actual fun platformModule(): Module = module {
         DatabaseApiTaskFactory(
             taskDao = get(),
             caldavDao = get(),
+            googleTaskDao = get(),
             taskCreator = TaskCreator(),
             taskSaver = get(),
             defaultListProvider = get(),
-            appPreferences = get(),
         )
     }
     single<ListManager> { LocalListManager(caldavDao = get(), taskDeleter = get()) }

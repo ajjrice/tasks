@@ -104,7 +104,6 @@
     <string name="upgrade_to_pro_card_description">Avaa Tasks.org-pilvisynkronointi, perhe- ja ystäväjako sekä sähköpostista tehtäväksi -toiminto</string>
     <string name="price_per_month_with_currency">%1$s/kuukausi</string>
     <string name="price_per_year_with_currency">%1$s/vuosi</string>
-    <string name="donate_nag">Harkitse tuen osoittamista lahjoituksella!</string>
     <string name="manage_subscription">Muokkaa tilausta</string>
     <string name="button_unsubscribe">Peruuta tilaus</string>
     <string name="local_lists">Paikalliset luettelot</string>
@@ -150,10 +149,6 @@
     <string name="discard_changes">Hylkää muutokset?</string>
     <string name="discard">Hylkää</string>
     <string name="delete">Poista</string>
-    <plurals name="list_count">
-        <item quantity="one">%1$d list</item>
-        <item quantity="other">%1$d lista</item>
-    </plurals>
     <string name="caldav_server_other">Muu</string>
     <string name="caldav_server_type">Palvelimen tyyppi</string>
     <string name="caldav_server_unknown">Tuntematon</string>
@@ -165,7 +160,6 @@
     <string name="url_invalid_scheme">On alettava http(s)://</string>
     <string name="url_required">URL vaaditaan</string>
     <string name="username_required">Käyttäjänimi vaaditaan</string>
-    <string name="etesync_account_description">Vaatii tilin Etesync.com :ssa tai itsehallinnoidun serverin</string>
     <string name="show_advanced_settings">Näytä lisäasetukset</string>
     <string name="app_settings">Sovellusasetukset</string>
     <string name="whats_new">Mitä uutta</string>
@@ -474,4 +468,6 @@
     <string name="mcp_copy">Kopio</string>
     <string name="new_filter">Luo uusi suodatin</string>
     <string name="subscription_required">Tilaus vaaditaan</string>
+    <string name="upgrade_blurb_1">Moi! Nimeni on Alex. Olen itsenäinen ohjelmistontekijä Tasks.org-ohjelman takana</string>
+    <string name="upgrade_blurb_2">Olen käyttänyt tuhansia tunteja työskennellen Tasks.org-ohjelman parissa, ja julkaisen koko lähdekoodin netissä ilmaiseksi. Työni tueksi joidenkin ohjelman ominaisuuksien käyttö vaatii tilauksen</string>
 </resources>

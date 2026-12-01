@@ -1,5 +1,9 @@
 package org.tasks.compose.settings
 
+import org.tasks.auth.OAuthProvider
+import org.tasks.auth.tasksOrgProvider
+import org.tasks.billing.ModifySubscription
+import org.tasks.billing.modifySubscription
 import org.tasks.compose.components.SymbolIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,9 +93,7 @@ import tasks.kmp.generated.resources.upgrade
 import tasks.kmp.generated.resources.url
 import tasks.kmp.generated.resources.user
 import tasks.kmp.generated.resources.view_tos
-import org.tasks.TasksUrls
 import tasks.kmp.generated.resources.wrong_account
-import tasks.kmp.generated.resources.wrong_account_message
 import tasks.kmp.generated.resources.your_subscription_expired
 import org.tasks.caldav.TasksAccountResponse
 import org.tasks.caldav.TasksAccountResponse.Guest
@@ -104,6 +106,7 @@ import org.tasks.viewmodel.TasksAccountState
 import org.tasks.kmp.org.tasks.time.DateStyle
 import org.tasks.kmp.org.tasks.time.DateFormatter
 import org.tasks.themes.TasksIcons
+import org.tasks.compose.components.iconOr
 
 data class CalendarItem(
     val name: String,
@@ -177,8 +180,7 @@ fun TasksAccountScreen(
         state.account?.takeIf { !it.error.isNullOrBlank() }?.let { account ->
             ErrorBannerCard(
                 account = account,
-                isGithub = state.isGithub,
-                isApple = state.isApple,
+                provider = account.tasksOrgProvider,
                 hasSubscription = state.hasSubscription,
                 isTasksSubscription = state.isTasksSubscription,
                 onSignIn = onSignIn,
@@ -254,7 +256,7 @@ fun TasksAccountScreen(
                                     modifier = Modifier
                                         .padding(start = SettingsContentPadding)
                                         .size(SettingsIconSize),
-                                    label = shared.icon ?: TasksIcons.LIST,
+                                    label = shared.icon.iconOr(TasksIcons.LIST),
                                     tint = when (shared.color) {
                                         0 -> MaterialTheme.colorScheme.onSurface
                                         else -> Color(shared.color)
@@ -351,7 +353,9 @@ fun TasksAccountScreen(
 
         // Bottom actions card
         Spacer(modifier = Modifier.height(SettingsContentPadding))
-        val showManageRow = state.hasSubscription && !state.isGithub && !state.isGuest
+        val showManageRow = state.hasSubscription &&
+            state.account?.tasksOrgProvider != OAuthProvider.GITHUB &&
+            !state.isGuest
         Column(
             modifier = Modifier.padding(horizontal = SettingsContentPadding),
             verticalArrangement = Arrangement.spacedBy(SettingsCardGap),
@@ -547,14 +551,20 @@ fun TasksAccountScreen(
         ) {
             ManageSubscriptionSheetContent(
                 onUpgrade = {},
-                onModify = {
+                onChangePlan = {
                     showManageSheet = false
                     onModifySubscription()
+                },
+                onOpenSponsorPage = {
+                    showManageSheet = false
+                    onOpenSponsor()
                 },
                 onCancel = {
                     showManageSheet = false
                     onCancelSubscription()
                 },
+                modifyAction = state.subscriptionProvider
+                    .modifySubscription(unattributed = ModifySubscription.CHANGE_PLAN),
                 showUpgrade = false,
                 modifier = Modifier.navigationBarsPadding(),
             )
@@ -565,8 +575,7 @@ fun TasksAccountScreen(
 @Composable
 private fun ErrorBannerCard(
     account: CaldavAccount,
-    isGithub: Boolean,
-    isApple: Boolean,
+    provider: OAuthProvider,
     hasSubscription: Boolean,
     isTasksSubscription: Boolean,
     onSignIn: () -> Unit,
@@ -584,15 +593,11 @@ private fun ErrorBannerCard(
     when {
         account.error.isPurchaseTokenInUse() -> {
             title = stringResource(Res.string.wrong_account)
-            summary = stringResource(
-                Res.string.wrong_account_message,
-                account.error.purchaseTokenInUseAccount() ?: "",
-                TasksUrls.SUPPORT_EMAIL,
-            )
+            summary = conflictingAccountMessage(account.error.purchaseTokenInUseAccount())
             onClick = onSignIn
         }
         account.isPaymentRequired() -> {
-            if (isGithub) {
+            if (provider == OAuthProvider.GITHUB) {
                 title = null
                 summary = stringResource(Res.string.insufficient_sponsorship)
                 onClick = onOpenSponsor
@@ -608,9 +613,9 @@ private fun ErrorBannerCard(
         }
         account.isLoggedOut() -> {
             title = stringResource(
-                when {
-                    isGithub -> Res.string.sign_in_with_github
-                    isApple -> Res.string.sign_in_with_apple
+                when (provider) {
+                    OAuthProvider.GITHUB -> Res.string.sign_in_with_github
+                    OAuthProvider.APPLE -> Res.string.sign_in_with_apple
                     else -> Res.string.sign_in_with_google
                 }
             )

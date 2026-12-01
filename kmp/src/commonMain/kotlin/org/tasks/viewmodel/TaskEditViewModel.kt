@@ -48,6 +48,8 @@ import org.tasks.compose.pickers.withTimeMarkerOr
 import org.tasks.data.TaskContainer
 import org.tasks.data.TaskCreator
 import org.tasks.data.applicableTo
+import org.tasks.data.ProjectRules
+import org.tasks.data.hasRule
 import org.tasks.data.PendingTask
 import org.tasks.data.SubtaskNode
 import org.tasks.data.SubtaskRow
@@ -67,8 +69,10 @@ import org.tasks.data.subtaskKey
 import org.tasks.data.fetchTasks
 import org.tasks.data.getDefaultAlarms
 import org.tasks.data.setDefaultReminders
+import org.tasks.data.createDueDate
 import org.tasks.data.dao.AlarmDao
 import org.tasks.data.dao.CaldavDao
+import org.tasks.data.dao.GoogleTaskDao
 import org.tasks.data.dao.TagDao
 import org.tasks.data.dao.TagDataDao
 import org.tasks.data.dao.TaskDao
@@ -94,7 +98,6 @@ import org.tasks.service.TaskDeleter
 import org.tasks.time.DateTime
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.noon
-import org.tasks.time.startOfDay
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.no_title
 
@@ -110,9 +113,11 @@ class TaskEditViewModel(
     private val listId: Long?,
     private val tagUuid: String?,
     private val isSubtaskDraft: Boolean = false,
+    private val inheritParentStatus: Boolean = false,
     private val taskDao: TaskDao,
     private val taskSaver: TaskSaver,
     private val caldavDao: CaldavDao,
+    private val googleTaskDao: GoogleTaskDao,
     private val taskMover: TaskMover,
     private val tagDao: TagDao,
     private val tagDataDao: TagDataDao,
@@ -190,6 +195,12 @@ class TaskEditViewModel(
         val subtasksChanged: Boolean = false,
         val focusSubtask: String? = null,
         val isDraft: Boolean = false,
+        /**
+         * True when the project rules grey this task out in the list (sequence-blocked, or
+         * a dependent project with incomplete children). The edit pane dims its title to
+         * match, so the editor never looks actionable while the completion guard refuses.
+         */
+        val isBlocked: Boolean = false,
         /**
          * True between the row for a new task being created and the save that follows it
          * succeeding. It forces the next save even when nothing has changed since: the row exists,
@@ -367,6 +378,7 @@ class TaskEditViewModel(
                     return@launch
                 }
                 watchTask(loaded.task.id)
+                refreshBlocked()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -410,6 +422,9 @@ class TaskEditViewModel(
                 }
                 val rows = fetchSubtasks(id, isGoogleTasks) ?: return@mapLatest
                 subtaskTrees.merge(treeKey.value, id, rows)
+                // Children coming and going (or completing) changes whether this task's
+                // `children` rule blocks it.
+                refreshBlocked()
             }
             .launchIn(viewModelScope)
     }
@@ -497,6 +512,20 @@ class TaskEditViewModel(
         }
     }
 
+    private fun inheritedStatus(parentKey: String): Int {
+        if (!inheritParentStatus) return Task.Status.NEEDS_ACTION
+        val parent = if (parentKey == treeKey.value) {
+            _state.value.task
+        } else {
+            subtaskTrees.get(parentKey)?.task
+        }
+        return if (parent?.status == Task.Status.IN_PROCESS) {
+            Task.Status.IN_PROCESS
+        } else {
+            Task.Status.NEEDS_ACTION
+        }
+    }
+
     private fun State.withStagedTitle(): State {
         val staged = nodeTree()?.get(treeKey.value)?.stagedTitle ?: return this
         return if (staged == task.title) this else copy(task = task.copy(title = staged))
@@ -527,6 +556,7 @@ class TaskEditViewModel(
         val task = taskCreator.createBlankTask()
         val list = _state.value.list
         val sibling = after?.let { subtaskTrees.get(it.key) }
+        task.status = inheritedStatus(sibling?.parentKey ?: treeKey.value)
         val node = if (sibling != null) {
             subtaskTrees.addAfter(sibling = sibling, task = task, list = list)
         } else {
@@ -881,6 +911,7 @@ class TaskEditViewModel(
 
     private suspend fun mergeDbUpdate(dbTask: Task) {
         val shouldClose = pendingSaves.withLock(lockKey) { applyDbUpdate(dbTask) }
+        refreshBlocked()
         if (shouldClose) {
             _closeEvents.emit(Unit)
         }
@@ -920,7 +951,7 @@ class TaskEditViewModel(
     private fun applyRecurrence(recurrence: String?) {
         _state.update { state ->
             val dueDate = if (!recurrence.isNullOrBlank() && state.task.dueDate == 0L) {
-                currentTimeMillis().startOfDay()
+                createDueDate(Task.URGENCY_TODAY, 0)
             } else {
                 state.task.dueDate
             }
@@ -940,6 +971,29 @@ class TaskEditViewModel(
 
     fun setRepeatFrom(repeatFrom: @Task.RepeatFrom Int) {
         _state.update { it.copy(task = it.task.copy(repeatFrom = repeatFrom)) }
+    }
+
+    fun setProjectRules(projectRules: String) {
+        _state.update { it.copy(task = it.task.copy(projectRules = projectRules)) }
+        viewModelScope.launch { refreshBlocked() }
+    }
+
+    /**
+     * Recomputes [State.isBlocked] from the row's rules and the children table. Mirrors
+     * TaskContainer.isBlocked: sequence-blocked via the shared tree probe (identical to the
+     * list grey-out and the completion guard), or the `children` rule with incomplete
+     * direct children.
+     */
+    private suspend fun refreshBlocked() {
+        val task = _state.value.task
+        if (task.id <= 0) {
+            _state.update { if (it.isBlocked) it.copy(isBlocked = false) else it }
+            return
+        }
+        val blocked = taskDao.isSequenceBlocked(task.id) ||
+                (task.projectRules.hasRule(ProjectRules.CHILDREN) &&
+                        taskDao.getIncompleteChildrenIds(task.id).isNotEmpty())
+        _state.update { if (it.isBlocked != blocked) it.copy(isBlocked = blocked) else it }
     }
 
     private fun onDueDateChanged() {
@@ -1210,11 +1264,19 @@ class TaskEditViewModel(
         if (snapshot.isNew) {
             taskDao.inTransaction {
                 taskDao.createNew(task)
-                caldavDao.insert(
-                    task = task,
-                    caldavTask = CaldavTask(task = task.id, calendar = list.uuid),
-                    addToTop = snapshot.addTasksToTop,
-                )
+                if (list.isGoogleTasks) {
+                    googleTaskDao.insertAndShift(
+                        task = task,
+                        caldavTask = CaldavTask(task = task.id, calendar = list.uuid, remoteId = null),
+                        top = snapshot.addTasksToTop,
+                    )
+                } else {
+                    caldavDao.insert(
+                        task = task,
+                        caldavTask = CaldavTask(task = task.id, calendar = list.uuid),
+                        addToTop = snapshot.addTasksToTop,
+                    )
+                }
                 applyTagsIfNeeded(snapshot, task)
             }
             applyAlarmsIfNeeded(snapshot, task)

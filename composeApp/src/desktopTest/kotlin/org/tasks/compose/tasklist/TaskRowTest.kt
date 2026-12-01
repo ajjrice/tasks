@@ -250,8 +250,19 @@ class TaskRowTest {
 
     @Test
     fun aFullTitleRowWrapsInsteadOfClampingToOneLine() = runComposeUiTest {
+        // Whole-app title clamp (2026-11-29): long titles WRAP up to two lines with a
+        // trailing ellipsis, and the clamp is the same in both title modes — the
+        // "Full task title" option only controls title shortening, never line count.
         val longTitle = ("word ".repeat(40)).trim()
         val full = TaskRowStyle(showFullTitle = true)
+
+        setContent {
+            Box(Modifier.width(240.dp)) {
+                Row(task(title = DEFAULT_TITLE), doomed = false, clicks = Clicks())
+            }
+        }
+        waitUntil { onAllNodes(hasText(DEFAULT_TITLE)).fetchSemanticsNodes().isNotEmpty() }
+        val oneLineHeight = onNodeWithText(DEFAULT_TITLE).fetchSemanticsNode().size.height
 
         setContent {
             Box(Modifier.width(240.dp)) {
@@ -259,7 +270,7 @@ class TaskRowTest {
             }
         }
         waitUntil { onAllNodes(hasText(longTitle)).fetchSemanticsNodes().isNotEmpty() }
-        val clampedHeight = onNodeWithText(longTitle).fetchSemanticsNode().size.height
+        val longHeight = onNodeWithText(longTitle).fetchSemanticsNode().size.height
 
         setContent {
             Box(Modifier.width(240.dp)) {
@@ -270,9 +281,13 @@ class TaskRowTest {
         val fullHeight = onNodeWithText(longTitle).fetchSemanticsNode().size.height
 
         assertTrue(
-            "full title should wrap to more lines than the clamped single line " +
-                    "(clamped=$clampedHeight full=$fullHeight)",
-            fullHeight > clampedHeight,
+            "a long title must wrap to more than one line (one=$oneLineHeight long=$longHeight)",
+            longHeight > oneLineHeight,
+        )
+        assertTrue(
+            "the wrap is capped at two lines, identical in both title modes " +
+                    "(long=$longHeight full=$fullHeight)",
+            longHeight == fullHeight,
         )
     }
 

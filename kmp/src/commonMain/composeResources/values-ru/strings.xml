@@ -96,8 +96,6 @@
     <string name="display_name">Отображаемое название</string>
     <string name="price_per_month_with_currency">%1$s/месяц</string>
     <string name="price_per_year_with_currency">%1$s/год</string>
-    <string name="donate">Пожертвовать</string>
-    <string name="donate_nag">Выразите свою поддержку с помощью пожертвования!</string>
     <string name="manage_subscription">Изменить подписку</string>
     <string name="button_unsubscribe">Отменить подписку</string>
     <string name="local_lists">Локальные списки</string>
@@ -144,12 +142,6 @@
     <string name="discard_changes">Отменить изменения?</string>
     <string name="discard">Отменить</string>
     <string name="delete">Удалить</string>
-    <plurals name="list_count">
-        <item quantity="one">%1$d список</item>
-        <item quantity="few">%1$d списка</item>
-        <item quantity="many">%1$d списков</item>
-        <item quantity="other">%1$d списков</item>
-    </plurals>
     <string name="sort_alphabetical">По алфавиту</string>
     <string name="sort_created">По созданию</string>
     <string name="sort_modified">По изменению</string>
@@ -167,7 +159,6 @@
     <string name="url_invalid_scheme">Должно начинаться с http(s)://</string>
     <string name="url_required">Требуется URL</string>
     <string name="username_required">Требуется имя пользователя</string>
-    <string name="etesync_account_description">Требует аккаунта на EteSync.com или собственного сервера</string>
     <string name="show_advanced_settings">Показать расширенные настройки</string>
     <string name="app_settings">Настройки приложения</string>
     <string name="whats_new">Что нового</string>
@@ -551,8 +542,8 @@
     <string name="works_with_pebble_description">Приложение для смарт-часов Pebble</string>
     <string name="works_with_android">Tasks.org для Android</string>
     <string name="works_with_android_description">Телефоны, планшеты и хромбуки</string>
-    <string name="link_desktop_step_2">Нажмите на \'%1$s\' и выберите \'%2$s\'</string>
-    <string name="link_desktop_step_3">Выберите \'%1$s\'</string>
+    <string name="link_desktop_step_2">Нажмите на '%1$s' и выберите '%2$s'</string>
+    <string name="link_desktop_step_3">Выберите '%1$s'</string>
     <string name="scan_qr_code">Сканировать QR-код</string>
     <string name="retry">Повторить попытку</string>
     <string name="qr_code">QR-код</string>
@@ -591,4 +582,9 @@
     <string name="add_platform_account">Добавить аккаунт %1$s</string>
     <string name="show_more">Показать больше</string>
     <string name="show_less">Показать меньше</string>
+    <string name="name_your_price_blurb">Заплатите столько, сколько хотите, чтобы разблокировать темы, значки и эти расширенные функции синхронизации</string>
+    <string name="upgrade">Улучшить</string>
+    <string name="supporter_summary_no_price">Спасибо!</string>
+    <string name="upgrade_blurb_1">Привет! Меня зовут Алекс. Я - независимый разработчик, стоящий за программой Tasks.org</string>
+    <string name="upgrade_blurb_2">Я потратил тысячи часов, работая над Tasks.org, и я публикую весь исходный код онлайн, бесплатно. Для того, чтобы поддержать мою работу, некоторые функциональности требуют подписки</string>
 </resources>

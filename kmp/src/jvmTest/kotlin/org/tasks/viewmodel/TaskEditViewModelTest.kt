@@ -64,7 +64,7 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
         "title", "priority", "dueDate", "hideUntil", "completionDate", "deletionDate", "notes",
         "estimatedSeconds", "elapsedSeconds", "timerStart", "ringFlags", "recurrence", "repeatFrom",
         "calendarURI", "isCollapsed", "parent", "order", "readOnly", "modificationDate", "reminderLast",
-        "reminderDismissed",
+        "reminderDismissed", "status", "projectRules",
     )
     private val notMergedFields = setOf(
         "id", "creationDate", "remoteId", "transitoryData",
@@ -96,6 +96,57 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
         assertFalse(state.isLoading)
         assertEquals("My Task", state.task.title)
         assertFalse(state.isNew)
+    }
+
+    @Test
+    fun existingTaskLoadsUnblocked() = runTest(testDispatcher) {
+        initializeExisting()
+        assertFalse(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun sequenceBlockedTaskOpensDimmed() = runTest(testDispatcher) {
+        sequenceBlocked = true
+        initializeExisting()
+        assertTrue(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun dependentProjectWithIncompleteChildrenOpensDimmed() = runTest(testDispatcher) {
+        whenever(taskDao.fetch(42)).thenReturn(
+            Task(id = 42, title = "Project", projectRules = "children")
+        )
+        whenever(caldavDao.getTask(42)).thenReturn(null)
+        incompleteChildren = listOf(43)
+        buildViewModel(taskId = 42)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun dependentProjectWithoutIncompleteChildrenIsNotDimmed() = runTest(testDispatcher) {
+        whenever(taskDao.fetch(42)).thenReturn(
+            Task(id = 42, title = "Project", projectRules = "children")
+        )
+        whenever(caldavDao.getTask(42)).thenReturn(null)
+        incompleteChildren = emptyList()
+        buildViewModel(taskId = 42)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isBlocked)
+    }
+
+    @Test
+    fun togglingTheChildrenRuleRecomputesDimming() = runTest(testDispatcher) {
+        initializeExisting()
+        assertFalse(viewModel.state.value.isBlocked)
+        incompleteChildren = listOf(43)
+        viewModel.setProjectRules("children")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isBlocked)
+        incompleteChildren = emptyList()
+        viewModel.setProjectRules("")
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isBlocked)
     }
 
     // endregion
@@ -355,6 +406,29 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
             addToTop = eq(true),
         )
         verify(taskSaver).save(check { assertEquals("New Task", it.title) }, anyOrNull(), any(), any())
+    }
+
+    @Test
+    fun saveCreatesNewGoogleTaskWithoutARemoteId() = runTest(testDispatcher) {
+        val googleCalendar = CaldavCalendar(account = "g-acct", uuid = "g-cal", name = "Google")
+        val googleAccount = CaldavAccount(uuid = "g-acct", accountType = TYPE_GOOGLE_TASKS)
+        initializeNew()
+        viewModel.setList(CaldavFilter(calendar = googleCalendar, account = googleAccount))
+        advanceUntilIdle()
+
+        viewModel.setTitle("New Task")
+        viewModel.save()
+        advanceUntilIdle()
+
+        verify(googleTaskDao).insertAndShift(
+            task = check { assertEquals("New Task", it.title) },
+            caldavTask = check {
+                assertEquals("g-cal", it.calendar)
+                assertNull(it.remoteId)
+            },
+            top = eq(true),
+        )
+        verify(caldavDao, never()).insert(any(), any(), any())
     }
 
     @Test
@@ -1192,6 +1266,8 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
             parent = 1000L,
             order = 1100L,
             readOnly = true,
+            status = Task.Status.IN_PROCESS,
+            projectRules = "sequential;children",
         )
 
         val unexercised = (mergedFields - "deletionDate").filter {
@@ -1901,6 +1977,18 @@ class TaskEditViewModelTest : TaskEditViewModelFixture() {
             persistentSetOf(Alarm.whenStarted(0), Alarm.whenDue(0)),
             viewModel.state.value.alarms,
         )
+    }
+
+    @Test
+    fun aRecurrenceGivesAnUndatedTaskAnAllDayDueDateAtNoonToday() = runTest(testDispatcher) {
+        initializeNew()
+
+        viewModel.setRecurrence("FREQ=DAILY")
+        advanceUntilIdle()
+
+        val dueDate = viewModel.state.value.task.dueDate
+        assertEquals(currentTimeMillis().noon(), dueDate)
+        assertFalse(Task.hasDueTime(dueDate))
     }
 
     @Test

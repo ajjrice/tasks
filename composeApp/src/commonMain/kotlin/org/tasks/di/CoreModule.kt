@@ -6,7 +6,10 @@ import org.tasks.viewmodel.CaldavAccountSettingsViewModel
 import org.tasks.viewmodel.TasksAccountViewModel
 import org.tasks.viewmodel.GoogleTasksAccountViewModel
 import org.tasks.auth.PurchaseClaim
+import org.tasks.auth.SignInHandler
+import org.tasks.auth.TasksOrgAccountSignInHandler
 import org.tasks.auth.TasksServerEnvironment
+import org.tasks.billing.GitHubSponsorVerifier
 import org.tasks.billing.StripeCheckouts
 import org.tasks.billing.StripeClient
 import org.tasks.billing.StripeClientImpl
@@ -45,6 +48,7 @@ import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
+import org.koin.core.qualifier.named
 import org.koin.dsl.binds
 import org.koin.dsl.module
 import org.tasks.TaskEditDestination
@@ -55,6 +59,7 @@ import org.tasks.broadcast.ComposeRefreshBroadcaster
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.calendars.CalendarHelper
 import org.tasks.compose.accounts.AddAccountViewModel
+import org.tasks.compose.settings.SignInAgainViewModel
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.data.MergedGeofence
 import org.tasks.data.SubtaskTreeRegistry
@@ -103,6 +108,7 @@ import org.tasks.repeats.CustomRecurrenceViewModel
 import org.tasks.repeats.RepeatRuleToString
 import org.tasks.service.TaskCompleter
 import org.tasks.service.TaskDeleter
+import org.tasks.service.UpgradeState
 import org.tasks.sync.SyncAdapters
 import org.tasks.tags.TagPickerViewModel
 import org.tasks.tasklist.HeaderFormatter
@@ -126,7 +132,9 @@ import org.tasks.viewmodel.TaskListViewModel
 
 val coreModule: Module = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+    single { UpgradeState() }
     single { PendingTaskSaves(get()) }
+    single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }
     single { org.tasks.selection.SelectedTaskStore() }
     single { Json { ignoreUnknownKeys = true } }
@@ -357,11 +365,16 @@ val coreModule: Module = module {
             override suspend fun datePickerPreferences() = DatePickerPreferences(
                 datePickerInputMode = tasksPreferences.get(TasksPreferences.datePickerInputMode, false),
                 timePickerInputMode = tasksPreferences.get(TasksPreferences.timePickerInputMode, false),
+                alwaysDisplayFullDate = tasksPreferences.get(TasksPreferences.alwaysDisplayFullDate, false),
             )
             override suspend fun setDatePickerInputMode(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.datePickerInputMode, value)
             override suspend fun setTimePickerInputMode(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.timePickerInputMode, value)
+            override suspend fun setAlwaysDisplayFullDate(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.alwaysDisplayFullDate, value)
+            override suspend fun setTimeBlindLabels(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.timeBlindLabels, value)
         }
     }
     factory<CalendarHelper> { object : CalendarHelper {} }
@@ -423,7 +436,7 @@ val coreModule: Module = module {
     factory { AlarmCalculator(Random()) }
     factoryOf(::AlarmService)
     factory { RepeatTaskHelper(get(), get(), get()) }
-    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factoryOf(::TimerPlugin)
     factoryOf(::TaskDeleter)
     factoryOf(::TaskSaver)
@@ -582,6 +595,15 @@ val coreModule: Module = module {
     singleOf(::TasksServerEnvironment)
     single { InstallId(get()) }
     single { TasksAccountDataRepository(getOrNull(), get(), get()) }
+    single {
+        GitHubSponsorVerifier(
+            httpClientFactory = get(),
+            serverEnvironment = get(),
+            purchaseEntitlement = get(),
+            json = get(),
+            installId = { get<InstallId>().get() },
+        )
+    }
     single<StripeClient> {
         StripeClientImpl(
             httpClientFactory = get(),
@@ -600,9 +622,10 @@ val coreModule: Module = module {
             accountData = get(),
             tasksPreferences = get(),
             logOnboarding = { step -> get<Reporting>().logCloudOnboarding(step) },
+            analytics = get<Reporting>(),
         ).also { it.claimOnSignIn(get()) }
     } binds arrayOf(StripeCheckouts::class, PurchaseClaim::class)
-    viewModel { StripeCheckoutViewModel(purchases = get()) }
+    viewModel { StripeCheckoutViewModel(purchases = get(), reporting = get(), background = get()) }
     single {
         PushTokenManager(
             tokenProvider = getOrNull() ?: object : FcmTokenProvider {
@@ -634,7 +657,6 @@ val coreModule: Module = module {
             tasksPreferences = get(),
             accountDataRepository = get(),
             serverEnvironment = get(),
-            platformConfiguration = get(),
         )
     }
     viewModel {
@@ -687,6 +709,13 @@ val coreModule: Module = module {
     }
     viewModelOf(::AppViewModel)
     viewModelOf(::AddAccountViewModel)
+    viewModelOf(::SignInAgainViewModel)
+    factory<SignInHandler> {
+        TasksOrgAccountSignInHandler(
+            delegate = get(PlatformSignInHandler),
+            caldavDao = get(),
+        )
+    }
     viewModel {
         DrawerViewModel(
             filterProvider = get(),
@@ -744,6 +773,7 @@ val coreModule: Module = module {
             taskDao = get(),
             taskSaver = get(),
             caldavDao = get(),
+            googleTaskDao = get(),
             taskMover = get(),
             tagDao = get(),
             tagDataDao = get(),
@@ -916,5 +946,7 @@ internal fun PreferencesSnapshot.notificationSettings() = NotificationSettings(
 )
 
 internal fun String.orNull(): String? = takeIf { it.isNotBlank() }
+
+internal val PlatformSignInHandler = named("platformSignInHandler")
 
 expect fun platformModule(): Module

@@ -55,10 +55,6 @@ class LocalBroadcastManager @Inject constructor(
         localBroadcastManager.registerReceiver(broadcastReceiver!!, IntentFilter(TASK_COMPLETED))
     }
 
-    fun registerPurchaseReceiver(broadcastReceiver: BroadcastReceiver?) {
-        localBroadcastManager.registerReceiver(broadcastReceiver!!, IntentFilter(REFRESH_PURCHASES))
-    }
-
     fun registerPreferenceReceiver(broadcastReceiver: BroadcastReceiver?) {
         localBroadcastManager.registerReceiver(
             broadcastReceiver!!,
@@ -75,10 +71,11 @@ class LocalBroadcastManager @Inject constructor(
         localBroadcastManager.sendBroadcast(Intent(REFRESH_PREFERENCES))
     }
 
-    override fun broadcastTaskCompleted(ids: List<Long>, oldDueDate: Long) {
+    override fun broadcastTaskCompleted(ids: List<Long>, oldDueDate: Long, oldStatuses: Map<Long, Int>) {
         val intent = Intent(TASK_COMPLETED)
         intent.putExtra(AstridApiConstants.EXTRAS_TASK_ID, ArrayList(ids))
         intent.putExtra(AstridApiConstants.EXTRAS_OLD_DUE_DATE, oldDueDate)
+        intent.putExtra(AstridApiConstants.EXTRAS_OLD_STATUS, HashMap(oldStatuses))
         localBroadcastManager.sendBroadcast(intent)
     }
 
@@ -87,7 +84,6 @@ class LocalBroadcastManager @Inject constructor(
     }
 
     fun broadcastPurchasesUpdated() {
-        localBroadcastManager.sendBroadcast(Intent(REFRESH_PURCHASES))
         composeRefreshBroadcaster.broadcastRefresh()
     }
 
@@ -102,7 +98,6 @@ class LocalBroadcastManager @Inject constructor(
     companion object {
         const val REFRESH = "${BuildConfig.APPLICATION_ID}.REFRESH"
         private const val TASK_COMPLETED = "${BuildConfig.APPLICATION_ID}.REPEAT"
-        private const val REFRESH_PURCHASES = "${BuildConfig.APPLICATION_ID}.REFRESH_PURCHASES"
         private const val REFRESH_PREFERENCES = "${BuildConfig.APPLICATION_ID}.REFRESH_PREFERENCES"
     }
 }

@@ -11,6 +11,13 @@ plugins {
     alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.redacted)
+}
+
+redacted {
+    redactedAnnotation = "org/tasks/data/Redacted"
+    enabled = gradle.startParameter.taskNames.any { it.contains("Release") } ||
+        providers.gradleProperty("release").isPresent
 }
 
 val appVersionCode: Int by extra
@@ -59,6 +66,7 @@ kotlin {
             dependsOn(jvmCommonMain)
             dependencies {
                 implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.browser)
                 implementation(libs.androidx.sqlite)
                 implementation(libs.androidx.ui.tooling.preview.android)
                 implementation(libs.bitfire.ical4android.get().toString()) {
@@ -66,6 +74,7 @@ kotlin {
                     exclude(group = "org.json", module = "json")
                     exclude(group = "org.codehaus.groovy", module = "groovy")
                     exclude(group = "org.codehaus.groovy", module = "groovy-dateutil")
+                    exclude(group = "org.slf4j", module = "slf4j-jdk14")
                 }
                 implementation(libs.persistent.cookiejar)
                 implementation(libs.pebblekit)
@@ -106,6 +115,7 @@ kotlin {
                 implementation(libs.mockito.kotlin)
                 implementation(libs.androidx.room3)
                 implementation(libs.androidx.sqlite)
+                implementation(libs.xpp3)
             }
         }
         jvmCommonMain.dependencies {
@@ -113,6 +123,7 @@ kotlin {
             api(libs.google.api.tasks)
             api(libs.okhttp)
             implementation(libs.ktor.client.okhttp)
+            compileOnly(libs.slf4j.api)
             compileOnly(libs.xpp3)
             compileOnly(libs.etebase.jvm)
         }
@@ -124,7 +135,9 @@ kotlin {
             implementation(projects.data)
             implementation(libs.androidx.sqlite)
             api(libs.okio)
-            api(libs.dav4kmp)
+            api(libs.dav4kmp.get().toString()) {
+                exclude(group = "org.ogce", module = "xpp3")
+            }
             api(libs.ktor.client.core)
             implementation(libs.ktor.client.auth)
             implementation(libs.ktor.client.logging)
@@ -138,6 +151,8 @@ kotlin {
             implementation(libs.confettikit)
             implementation(libs.androidx.datastore)
             implementation(libs.androidx.lifecycle.viewmodel.compose)
+            implementation(libs.markdown.renderer.m3)
+            implementation(libs.reorderable)
             implementation(libs.kermit)
             api(libs.kotlinx.datetime)
             implementation(libs.kotlinx.immutable)

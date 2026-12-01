@@ -27,6 +27,13 @@ interface QueryPreferences {
 
     var showCompletedSubtasks: Boolean
 
+    /**
+     * When false, rows the sequence/dependency rules mark as blocked are omitted
+     * from list queries (see TaskListQuery.BLOCKED_CONDITION_SQL). Default true:
+     * blocked rows are shown dimmed rather than hidden.
+     */
+    var showBlocked: Boolean
+
     val alwaysDisplayFullDate: Boolean
 
     var completedTasksAtBottom: Boolean

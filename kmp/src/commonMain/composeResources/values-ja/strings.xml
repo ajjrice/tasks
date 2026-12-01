@@ -117,8 +117,6 @@
     <string name="supporter_summary">%1$s •さん、ありがとうございます！</string>
     <string name="sign_in_to_connect">サインインしてTasks.orgアカウントに接続する</string>
     <string name="guest">ゲスト</string>
-    <string name="donate">寄付</string>
-    <string name="donate_nag">寄付による支援をご検討ください！</string>
     <string name="manage_subscription">サブスクリプションの変更</string>
     <string name="button_unsubscribe">サブスクリプションのキャンセル</string>
     <string name="local_lists">ローカルリスト</string>
@@ -173,18 +171,13 @@
     <string name="discard_changes">変更を破棄しますか？</string>
     <string name="discard">破棄</string>
     <string name="delete">削除</string>
-    <plurals name="list_count">
-        <item quantity="other">リスト %1$d 件</item>
-    </plurals>
     <string name="failed_to_save_task">タスクを保存できませんでした</string>
     <string name="supporter_summary_no_price">ありがとうございます！</string>
     <string name="debug">デバッグ</string>
     <string name="link_desktop">デスクトップアプリと接続</string>
     <string name="link_desktop_description">デスクトップアプリをGoogle Playサブスクリプションで使用可能にする</string>
-    <string name="link_desktop_instructions">Tasks.orgデスクトップアプリのアカウント追加を開いてQRコードを表示します。次に下のボタンを押してコードを読み取ります。</string>
     <string name="scan_qr_code">QRコード読み取り</string>
     <string name="link_desktop_success">デスクトップアプリと接続できました！</string>
-    <string name="link_desktop_error">デスクトップアプリとの接続ができませんでした。もう一度お試しください。</string>
     <string name="done">完了</string>
     <string name="retry">再試行</string>
     <string name="qr_code">QRコード</string>
@@ -202,8 +195,6 @@
     <string name="url_invalid_scheme">http(s):// で始める必要があります</string>
     <string name="url_required">URL が必要です</string>
     <string name="username_required">ユーザー名が必要です</string>
-    <string name="etesync_account_description">EteSync.com またはセルフホストサーバーのアカウントが必要です</string>
-    <string name="already_subscribed">すでにサブスクリプションを購入していますか？</string>
     <string name="sign_in_subtitle">すでに購読しているか、招待されたゲストですか？</string>
     <string name="show_advanced_settings">詳細な設定を表示</string>
     <string name="app_settings">アプリ設定</string>
@@ -281,13 +272,11 @@
     <string name="error_no_sponsorship">スポンサーシップが見つかりません</string>
     <string name="error_sponsorship_delay">新しいスポンサーシップは、すぐには利用できないかもしれないので、数分待ってから再びお試しください.</string>
     <string name="error_contact_support">問題が解決しない場合は、%1$sにご連絡ください</string>
-    <string name="sponsor_on_github">GitHubでのスポンサー</string>
     <string name="unlock_pro_opening_browser">ブラウザを開いています…</string>
     <string name="google_play_subscription">Google Playのサブスクリプション</string>
     <string name="github_sponsorship">GitHubのスポンサーシップ</string>
     <string name="migrate_to_cloud">Tasks.org Cloudに移る</string>
     <string name="error_github_verification_failed">認証が失敗しました。もう一度お試しください。</string>
-    <string name="pricing_subtitle">フリーでオープンソースです。サブスクリプションでアプリの開発を支援して追加の機能を有効にできます。</string>
     <string name="new_tag">新しいタグを作成</string>
     <string name="enter_tag_name">タグの名前を入力</string>
     <string name="tag_already_exists">タグは既に存在します</string>
@@ -566,7 +555,6 @@
     <string name="new_filter">新しいフィルターを作成</string>
     <string name="sign_in_with_apple">Appleでサインイン</string>
     <string name="show_completed_subtasks">完了したサブタスクを表示</string>
-    <string name="mcp_server_summary">この端末のAIアシスタントにあなたのデータを管理させる</string>
     <string name="mcp_server_enable_summary">127.0.0.1 にある、この端末でのみ実行します。 ネットワークには公開されません。</string>
     <string name="mcp_status_running">ポート %1$dで実行中</string>
     <string name="mcp_status_starting">開始中…</string>
@@ -615,4 +603,6 @@
     <string name="works_with_ksync_description">Infomaniakアカウントと同期する</string>
     <string name="works_with_cloud_description">すべてのデバイス間でタスクを同期</string>
     <string name="works_with_nextcloud_description">Nextcloudタスクアプリと連携</string>
+    <string name="upgrade_blurb_1">こんにちは！私は Alex です。Tasks.org のインディーディベロッパーです</string>
+    <string name="upgrade_blurb_2">私は何千時間もかけて Tasks.org を開発し、すべてのソースコードをオンラインで無料公開しています。私の仕事をサポートしていただくために、いくつかの機能は有料です</string>
 </resources>

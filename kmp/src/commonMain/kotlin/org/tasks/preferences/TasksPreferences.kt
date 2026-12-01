@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import org.tasks.sync.SyncSource
 
 class PreferencesSnapshot(private val preferences: Preferences) {
     fun <T> get(key: Preferences.Key<T>, defaultValue: T): T = preferences[key] ?: defaultValue
@@ -31,6 +33,15 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[key] = value }
     }
 
+    suspend fun setCollectStatistics(enabled: Boolean) {
+        dataStore.edit {
+            it[collectStatistics] = enabled
+            if (!enabled) {
+                it.remove(posthogAnonymousId)
+            }
+        }
+    }
+
     suspend fun removeByPrefix(prefix: String) = removeByPrefixes(listOf(prefix))
 
     suspend fun removeByPrefixes(prefixes: Collection<String>) {
@@ -42,15 +53,38 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setIfGreater(key: Preferences.Key<Long>, value: Long, default: Long = 0L): Boolean {
-        var updated = false
+    suspend fun setLongIf(
+        key: Preferences.Key<Long>,
+        value: Long,
+        shouldSet: (stored: Long?) -> Boolean,
+    ): Boolean {
+        var applied = false
         dataStore.edit {
-            if ((it[key] ?: default) < value) {
+            applied = shouldSet(it[key])
+            if (applied) {
                 it[key] = value
-                updated = true
             }
         }
-        return updated
+        return applied
+    }
+
+    suspend fun resetSyncState() {
+        dataStore.edit {
+            it[syncOngoing] = false
+            it[syncOngoingAndroid] = false
+            it[syncSource] = SyncSource.NONE.name
+        }
+    }
+
+    suspend fun upgradeOngoingSyncSource(source: SyncSource): Boolean {
+        var applied = false
+        dataStore.edit {
+            if (it[syncOngoing] == true) {
+                it[syncSource] = SyncSource.fromString(it[syncSource]).upgrade(source).name
+                applied = true
+            }
+        }
+        return applied
     }
 
     /**
@@ -101,6 +135,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val acceptedTosVersion = intPreferencesKey("accepted_tos_version")
         val hasLoggedOnboardingComplete = booleanPreferencesKey("has_logged_onboarding_complete")
         val subscriptionDismissedAccounts = stringSetPreferencesKey("subscription_dismissed_accounts")
+        val playPurchases = stringPreferencesKey("play_purchases")
         val syncSource = stringPreferencesKey("sync_source")
         val cachedAccountData = stringPreferencesKey("cached_account_data")
         val serverEnvironment = stringPreferencesKey("server_environment")
@@ -125,6 +160,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val blogPendingPost = stringPreferencesKey("blog_pending_post")
         val blogDismissedPostId = stringPreferencesKey("blog_dismissed_post_id")
         val collectStatistics = booleanPreferencesKey("collect_statistics")
+        val posthogAnonymousId = stringPreferencesKey("posthog_anonymous_id")
         val sidebarExpanded = booleanPreferencesKey("sidebar_expanded")
 
         // Task list options pane (desktop settings; Android uses its own SharedPreferences)
@@ -135,6 +171,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val taskListShowFullDescription = booleanPreferencesKey("task_list_show_full_description")
         val taskListShowLinks = booleanPreferencesKey("task_list_show_links")
         val taskListPerListSort = booleanPreferencesKey("task_list_per_list_sort")
+        val splitPaneFraction = floatPreferencesKey("split_pane_fraction")
         val taskListChipAppearance = intPreferencesKey("task_list_chip_appearance")
         val taskListSubtaskChips = booleanPreferencesKey("task_list_subtask_chips")
         val taskListStartDateChips = booleanPreferencesKey("task_list_start_date_chips")
@@ -156,6 +193,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val taskListPaneWidth = intPreferencesKey("task_list_pane_width")
         val localListBannerDismissed = booleanPreferencesKey("local_list_banner_dismissed")
         val needsCloudOnboarding = booleanPreferencesKey("needs_cloud_onboarding")
+        val deferCloudOnboarding = booleanPreferencesKey("defer_cloud_onboarding")
         val apnsToken = stringPreferencesKey("apns_token")
         val pushFallbackToken = stringPreferencesKey("push_fallback_token")
         val installId = stringPreferencesKey("install_id")
@@ -165,6 +203,8 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val metadataOrderDirty = booleanPreferencesKey("metadata_order_dirty")
         val datePickerInputMode = booleanPreferencesKey("date_picker_input_mode")
         val timePickerInputMode = booleanPreferencesKey("time_picker_input_mode")
+        val alwaysDisplayFullDate = booleanPreferencesKey("always_display_full_date")
+        val timeBlindLabels = booleanPreferencesKey("time_blind_labels")
         val persistentNotifications = booleanPreferencesKey("persistent_notifications")
         val wearableNotifications = booleanPreferencesKey("wearable_notifications")
         val bundleNotifications = booleanPreferencesKey("bundle_notifications")

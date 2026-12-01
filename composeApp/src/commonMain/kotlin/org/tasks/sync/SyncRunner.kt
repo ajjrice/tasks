@@ -12,12 +12,14 @@ import org.tasks.billing.SubscriptionProvider
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.preferences.TasksPreferences
+import org.tasks.service.UpgradeState
 
 private const val TAG = "SyncRunner"
 
 class SyncRunner(
     private val scope: CoroutineScope,
     private val caldavDao: CaldavDao,
+    private val upgradeState: UpgradeState,
     private val subscriptionProvider: () -> SubscriptionProvider,
     private val tasksPreferences: TasksPreferences,
     private val pass: suspend (SyncPass) -> Unit,
@@ -58,6 +60,7 @@ class SyncRunner(
         // every platform, not just Android.
         tasksPreferences.set(TasksPreferences.syncSource, source.name)
         try {
+            upgradeState.awaitReady("SyncRunner($source)")
             val subscriptionProvider = subscriptionProvider()
             val accounts = caldavDao.getAccounts()
             val hasTasksOrg = accounts.any { it.isTasksOrg }

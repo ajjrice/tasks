@@ -162,8 +162,14 @@ abstract class TaskEditViewModelFixture {
             onBlocking { fetch(any<String>()) } doSuspendableAnswer { invocation ->
                 createdRows.values.firstOrNull { it.remoteId == invocation.arguments[0] }
             }
+            onBlocking { isSequenceBlocked(any()) } doSuspendableAnswer { sequenceBlocked }
+            onBlocking { getIncompleteChildrenIds(any()) } doSuspendableAnswer { incompleteChildren }
         }
     }
+
+    /** Backs the blocked-probe stubs; tests flip these to drive State.isBlocked. */
+    protected var sequenceBlocked: Boolean = false
+    protected var incompleteChildren: List<Long> = emptyList()
 
     protected fun buildViewModel(
         taskId: Long = 0L,
@@ -171,15 +177,18 @@ abstract class TaskEditViewModelFixture {
         listId: Long? = null,
         tagUuid: String? = null,
         isSubtaskDraft: Boolean = false,
+        inheritParentStatus: Boolean = false,
     ) = TaskEditViewModel(
         taskId = taskId,
         remoteId = remoteId,
         listId = listId,
         tagUuid = tagUuid,
         isSubtaskDraft = isSubtaskDraft,
+        inheritParentStatus = inheritParentStatus,
         taskDao = taskDao,
         taskSaver = taskSaver,
         caldavDao = caldavDao,
+        googleTaskDao = googleTaskDao,
         taskMover = taskMover,
         tagDao = tagDao,
         tagDataDao = tagDataDao,
@@ -226,10 +235,12 @@ abstract class TaskEditViewModelFixture {
     protected suspend fun TestScope.initializeExisting(
         id: Long = 42,
         title: String = "Existing",
+        status: Int = Task.Status.NEEDS_ACTION,
+        inheritParentStatus: Boolean = false,
     ) {
-        whenever(taskDao.fetch(id)).thenReturn(Task(id = id, title = title))
+        whenever(taskDao.fetch(id)).thenReturn(Task(id = id, title = title, status = status))
         whenever(caldavDao.getTask(id)).thenReturn(null)
-        buildViewModel(taskId = id)
+        buildViewModel(taskId = id, inheritParentStatus = inheritParentStatus)
         advanceUntilIdle()
     }
 

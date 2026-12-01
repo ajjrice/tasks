@@ -35,11 +35,21 @@ jobs:
 
       - uses: ./.github/actions/setup-gradle
 
+      - name: Read Robolectric version
+        id: robolectric
+        run: echo "version=$(grep -oP 'org\.robolectric:robolectric", version = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Robolectric
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ steps.robolectric.outputs.version }}-${{ hashFiles('**/robolectric.properties') }}
+
       - name: Install Compose test dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libx11-6
 
       - name: Run JVM tests
-        run: ./gradlew -Pcoverage app:createGoogleplayDebugUnitTestCoverageReport app:createGenericDebugUnitTestCoverageReport jvmTest kmp:testDebugUnitTest composeApp:desktopTest
+        run: ./gradlew -Pcoverage app:createGoogleplayDebugUnitTestCoverageReport app:createGenericDebugUnitTestCoverageReport jvmTest kmp:testDebugUnitTest googleplay:createDebugUnitTestCoverageReport composeApp:desktopTest
 
       - name: Upload test reports
         uses: actions/upload-artifact@v7
@@ -50,6 +60,7 @@ jobs:
             app/build/reports/**
             data/build/reports/**
             kmp/build/reports/**
+            googleplay/build/reports/**
             composeApp/build/reports/**
 
   iosTest:

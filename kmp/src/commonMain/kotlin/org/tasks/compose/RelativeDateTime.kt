@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import org.tasks.kmp.org.tasks.time.DateFormatPreferences
 import org.tasks.kmp.org.tasks.time.DateFormatter
 import org.tasks.kmp.org.tasks.time.DateStyle
 import org.tasks.kmp.org.tasks.time.currentLocaleTag
@@ -43,7 +44,12 @@ private val todayFlow: StateFlow<Long> =
 @Composable
 fun rememberDateFormatter(is24Hour: Boolean): DateFormatter? {
     val localeTag = currentLocaleTag()
-    var formatter by remember(is24Hour, localeTag) {
+    // Keying on the live display flags makes every caller recompose when a
+    // toggle flips; DateFormatter re-reads the flags at format time, so the
+    // recomposition re-renders the new strings.
+    val timeBlindLabels by DateFormatPreferences.timeBlindLabels.collectAsState()
+    val fullDateFlag by DateFormatPreferences.alwaysDisplayFullDate.collectAsState()
+    var formatter by remember(is24Hour, localeTag, timeBlindLabels, fullDateFlag) {
         mutableStateOf(DateFormatter.cachedOrNull(is24Hour))
     }
     LaunchedEffect(is24Hour, localeTag) {

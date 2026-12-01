@@ -92,7 +92,6 @@
     <string name="display_name">Εμφανιζόμενο όνομα</string>
     <string name="price_per_month_with_currency">%1$s/μήνα</string>
     <string name="price_per_year_with_currency">%1$s/χρόνο</string>
-    <string name="donate_nag">Σκεφτείτε να δείξετε την υποστήριξη σας με μια δωρεά!</string>
     <string name="manage_subscription">Τροποποίηση συνδρομής</string>
     <string name="button_unsubscribe">Ακύρωση συνδρομής</string>
     <string name="local_lists">Τοπικές λίστες</string>
@@ -138,10 +137,6 @@
     <string name="discard_changes">Απόρριψη αλλαγών;</string>
     <string name="discard">Απόρριψη</string>
     <string name="delete">Διαγραφή</string>
-    <plurals name="list_count">
-        <item quantity="one">%1$d λίστα</item>
-        <item quantity="other">%1$d λίστες</item>
-    </plurals>
     <string name="caldav_server_other">Άλλο</string>
     <string name="caldav_server_type">Τύπος διακομιστή</string>
     <string name="caldav_server_unknown">Άγνωστο</string>
@@ -153,7 +148,6 @@
     <string name="url_invalid_scheme">Πρέπει να αρχίζει με http(s)://</string>
     <string name="url_required">Απαιτείται διεύθυνση URL</string>
     <string name="username_required">Απαιτείται όνομα χρήστη</string>
-    <string name="etesync_account_description">Απαιτείται λογαριασμός στο EteSync.com ή σε αυτο-φιλοξενούμενο διακομιστή</string>
     <string name="show_advanced_settings">Εμφάνιση σύνθετων ρυθμίσεων</string>
     <string name="app_settings">Ρυθμίσεις Εφαρμογής</string>
     <string name="whats_new">Τι καινούργιο υπάρχει</string>
@@ -455,4 +449,6 @@
     <string name="mcp_tools_group_reminders">Υπενθυμίσεις</string>
     <string name="mcp_copy">Αντιγραφή</string>
     <string name="new_filter">Δημιουργία νέου φίλτρου</string>
+    <string name="upgrade_blurb_1">Γεια! Με λένε Άλεξ. Είμαι ο ανεξάρτητος προγραμματιστής πίσω από την εφαρμογή Tasks.org</string>
+    <string name="upgrade_blurb_2">Έχω ξοδέψει χιλιάδες ώρες δουλεύοντας στο Tasks.org, και δημοσιεύω όλο τον πηγαίο κώδικα στο διαδίκτυο δωρεάν. Για να υποστηρίξω τη δουλειά μου, κάποια χαρακτηριστικά χρειάζονται συνδρομή</string>
 </resources>

@@ -30,6 +30,7 @@ open class SortSettingsViewModel(
         val showCompleted: Boolean,
         val showCompletedSubtasks: Boolean,
         val showHidden: Boolean,
+        val showBlocked: Boolean,
     )
 
     private val initialState = ViewState(
@@ -47,6 +48,7 @@ open class SortSettingsViewModel(
         showCompleted = preferences.showCompleted,
         showCompletedSubtasks = preferences.showCompletedSubtasks,
         showHidden = preferences.showHidden,
+        showBlocked = preferences.showBlocked,
     )
     private val _viewState = MutableStateFlow(initialState)
     val state = _viewState.asStateFlow()
@@ -96,6 +98,11 @@ open class SortSettingsViewModel(
     fun setShowHidden(showHidden: Boolean) {
         preferences.showHidden = showHidden
         updateAndRefresh { it.copy(showHidden = showHidden) }
+    }
+
+    fun setShowBlocked(showBlocked: Boolean) {
+        preferences.showBlocked = showBlocked
+        updateAndRefresh { it.copy(showBlocked = showBlocked) }
     }
 
     open fun setGroupMode(groupMode: Int) {

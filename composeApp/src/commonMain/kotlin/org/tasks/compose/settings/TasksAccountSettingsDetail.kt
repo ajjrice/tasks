@@ -27,18 +27,22 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.tasks.auth.OAuthProvider
-import org.tasks.auth.SignInHandler
+import org.tasks.auth.tasksOrgProvider
+import org.tasks.billing.EntitlementProvider
 import org.tasks.billing.StripePurchases
 import org.tasks.compose.pricing.cardPortalLauncher
 import org.tasks.compose.accounts.Platform
+import org.tasks.compose.accounts.SignInErrorDialog
+import org.tasks.compose.accounts.SignInProgressDialog
 import org.tasks.TasksUrls
+import org.tasks.analytics.AnalyticsEvents
+import org.tasks.analytics.Reporting
 import org.tasks.viewmodel.TasksAccountViewModel
 import org.tasks.viewmodel.TasksAccountViewModel.Companion.DEFAULT_TOS_VERSION
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.back
 import tasks.kmp.generated.resources.tasks_org
 import tasks.kmp.generated.resources.url_app_passwords
-import tasks.kmp.generated.resources.url_donate
 import tasks.kmp.generated.resources.url_sponsor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,9 +52,11 @@ fun TasksAccountSettingsDetail(
     onNavigateBack: () -> Unit,
     onAddAccountClick: () -> Unit,
     onModifySubscription: () -> Unit,
+    onSubscribe: () -> Unit,
 ) {
     val viewModel = koinViewModel<TasksAccountViewModel>()
-    val signInHandler = koinInject<SignInHandler>()
+    val signInAgainViewModel = koinViewModel<SignInAgainViewModel>(key = "sign-in-again-${pane.uuid}")
+    val reporting = koinInject<Reporting>()
     val stripePurchases = koinInject<StripePurchases>()
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -61,15 +67,21 @@ fun TasksAccountSettingsDetail(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
 
-    LaunchedEffect(pane.account.uuid) {
-        viewModel.setAccountUuid(pane.account.uuid!!)
-        viewModel.refreshAccount()
+    LaunchedEffect(pane.uuid) {
+        viewModel.setAccountUuid(pane.uuid)
     }
 
     val state by viewModel.state.collectAsState()
+    val signInState by signInAgainViewModel.signInState.collectAsState()
+    val account = state.account?.takeIf { it.uuid == pane.uuid }
+    LaunchedEffect(account?.uuid, account?.password) {
+        if (account != null) {
+            viewModel.refreshAccount()
+        }
+    }
+    if (!state.loaded) return
     val sponsorUrl = stringResource(Res.string.url_sponsor)
     val appPasswordsUrl = stringResource(Res.string.url_app_passwords)
-    val donateUrl = stringResource(Res.string.url_donate)
 
     Scaffold(
         topBar = {
@@ -99,16 +111,13 @@ fun TasksAccountSettingsDetail(
             TasksAccountScreen(
                 state = state,
                 onSignIn = {
-                    val provider = when {
-                        state.isGithub -> OAuthProvider.GITHUB
-                        state.isApple -> OAuthProvider.APPLE
-                        else -> OAuthProvider.GOOGLE
-                    }
-                    scope.launch { signInHandler.signIn(Platform.TASKS_ORG, provider) }
+                    signInAgainViewModel.signIn(
+                        platform = Platform.TASKS_ORG,
+                        provider = state.account?.tasksOrgProvider ?: OAuthProvider.GOOGLE,
+                        loginHint = state.account?.name,
+                    )
                 },
-                onSubscribe = {
-                    uriHandler.openUri(donateUrl)
-                },
+                onSubscribe = onSubscribe,
                 onOpenSponsor = {
                     uriHandler.openUri(sponsorUrl)
                 },
@@ -147,16 +156,17 @@ fun TasksAccountSettingsDetail(
                 onAddAccount = onAddAccountClick,
                 onModifySubscription = onModifySubscription,
                 onCancelSubscription = {
-                    if (state.isCardSubscription) {
-                        openCardPortal()
-                    } else {
-                        uriHandler.openUri(TasksUrls.GOOGLE_PLAY_SUBSCRIPTIONS)
+                    when (state.subscriptionProvider) {
+                        EntitlementProvider.STRIPE -> openCardPortal()
+                        EntitlementProvider.GITHUB_SPONSOR -> uriHandler.openUri(sponsorUrl)
+                        EntitlementProvider.PLAY, null ->
+                            uriHandler.openUri(TasksUrls.GOOGLE_PLAY_SUBSCRIPTIONS)
                     }
                 },
                 onLogout = {
                     scope.launch {
                         withContext(NonCancellable) {
-                            viewModel.logout(state.account ?: pane.account)
+                            viewModel.logout()
                         }
                         onNavigateBack()
                     }
@@ -166,6 +176,18 @@ fun TasksAccountSettingsDetail(
                     uriHandler.openUri(TasksUrls.TOS)
                 },
                 onDismissTos = { viewModel.dismissTos() },
+            )
+            SignInErrorDialog(
+                signInState = signInState,
+                onDismiss = { signInAgainViewModel.dismissError() },
+                onRetry = { signInAgainViewModel.retry() },
+                reporting = reporting,
+                source = AnalyticsEvents.SOURCE_SIGN_IN_AGAIN,
+                onPaymentRequired = onSubscribe,
+            )
+            SignInProgressDialog(
+                signInState = signInState,
+                onCancel = { signInAgainViewModel.cancel() },
             )
         }
     }

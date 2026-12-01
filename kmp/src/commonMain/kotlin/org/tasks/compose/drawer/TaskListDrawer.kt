@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -120,6 +122,10 @@ fun TaskListDrawer(
     drawerState: org.tasks.viewmodel.DrawerViewModel.State,
     onQueryChange: (String) -> Unit,
     onClick: (DrawerItem) -> Unit,
+    // Split-screen: a Ctrl/Cmd-clicked filter row opens (or removes) that list as the secondary
+    // split pane instead of switching the primary list. Null = ctrl-click behaves as a normal
+    // click (Android, previews).
+    onFilterCtrlClick: ((DrawerItem.Filter) -> Unit)? = null,
     onAddClick: (DrawerItem.Header) -> Unit,
     onErrorClick: () -> Unit,
     onSignIn: () -> Unit = {},
@@ -224,7 +230,8 @@ fun TaskListDrawer(
                         is DrawerItem.Filter -> FilterItem(
                             item = item,
                             expanded = expanded,
-                            onClick = { onClick(item) }
+                            onClick = { onClick(item) },
+                            onCtrlClick = onFilterCtrlClick?.let { handler -> { handler(item) } },
                         )
                         is DrawerItem.Header -> HeaderItem(
                             item = item,
@@ -274,10 +281,21 @@ fun FilterItem(
     item: DrawerItem.Filter,
     expanded: Boolean = true,
     onClick: () -> Unit,
+    onCtrlClick: (() -> Unit)? = null,
 ) {
     val tooltipState = rememberTooltipState()
     val scope = rememberCoroutineScope()
     var hoverJob by remember { mutableStateOf<Job?>(null) }
+    // Split-screen: whether Ctrl/Cmd was held for the press currently in flight. Tracked on
+    // the Initial pass, which runs before the row's own clickable sees the event (parent pass
+    // order), so the click branch below always reads the flag for the press it is handling -
+    // and the tracker never intercepts anything: the clickable observes the identical stream.
+    // The modifier read itself is expect/actual (ctrlOrMetaDown): desktop-only, touch never
+    // sets it.
+    var modifierKeyDown by remember { mutableStateOf(false) }
+    val rowClick = {
+        if (modifierKeyDown && onCtrlClick != null) onCtrlClick() else onClick()
+    }
     TooltipBox(
         positionProvider = endTooltipPositionProvider(LocalLayoutDirection.current),
         tooltip = { if (!expanded) PlainTooltip { Text(item.title) } },
@@ -306,14 +324,36 @@ fun FilterItem(
                     }
                 }
             }
+            .pointerInput(onCtrlClick) {
+                if (onCtrlClick == null) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press ||
+                            event.type == PointerEventType.Release
+                        ) {
+                            modifierKeyDown = event.ctrlOrMetaDown
+                        }
+                    }
+                }
+            }
             .background(
-                if (item.selected)
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                else
-                    Color.Transparent
+                when {
+                    item.selected -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    // Split pane marker: distinct from the primary selection's highlight.
+                    item.splitSelected -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> Color.Transparent
+                }
             )
-            .clickable(onClick = onClick),
-        onClick = onClick,
+            // Split-screen touch entry: long-press opens the list in the secondary pane, the
+            // same transition Ctrl/Cmd-click performs on desktop. With no split handler the
+            // long-press is absent and the row behaves as a plain clickable again.
+            .combinedClickable(onLongClick = onCtrlClick, onClick = rowClick),
+        // With a split handler present, combinedClickable above owns the whole gesture
+        // (tap = click, long-press = split). MenuRow must not add its own clickable: the
+        // inner detector sits closer to the children, sees the Default pass first, and
+        // consumes every press as a plain click - so a long-press never completed.
+        onClick = if (onCtrlClick != null) null else rowClick,
     ) {
         TasksIcon(
             label = item.icon,

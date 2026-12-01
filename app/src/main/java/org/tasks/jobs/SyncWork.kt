@@ -74,7 +74,7 @@ class SyncWork @AssistedInject constructor(
         val alreadySyncing = tasksPreferences.getAndSet(TasksPreferences.syncOngoing, true) ?: false
         if (alreadySyncing) {
             Timber.d("Sync ongoing, source=$source")
-            setSyncSource(getSyncSource().upgrade(source))
+            tasksPreferences.upgradeOngoingSyncSource(source)
             refreshBroadcaster.broadcastRefresh()
             return Result.retry()
         }
@@ -97,8 +97,8 @@ class SyncWork @AssistedInject constructor(
     private val source: SyncSource
         get() = SyncSource.fromString(inputData.getString(EXTRA_SOURCE))
 
-    private suspend fun getSyncSource(): SyncSource =
-        SyncSource.fromString(tasksPreferences.get(TasksPreferences.syncSource, SyncSource.NONE.name))
+    override val resultOnException: Result
+        get() = Result.success()
 
     private suspend fun setSyncSource(source: SyncSource) =
         tasksPreferences.set(TasksPreferences.syncSource, source.name)
@@ -113,6 +113,10 @@ class SyncWork @AssistedInject constructor(
     }
 
     private suspend fun doSync() {
+        inventory.updateTasksAccount()
+        if (!inventory.hasTasksAccount && !inventory.awaitVerification()) {
+            Timber.e("Could not confirm subscription, syncing without pro")
+        }
         val hasNetworkConnectivity = context.hasNetworkConnectivity()
         if (hasNetworkConnectivity && hasTosAcceptance()) {
             googleTaskJobs().plus(caldavJobs()).awaitAll()

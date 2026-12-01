@@ -41,7 +41,7 @@ class StripeClientImpl(
         val sku: String,
         val amount_cents: Int,
         val currency: String = "USD",
-        val interval: String = StripePrice.INTERVAL_YEAR,
+        val interval: String = BillingOption.INTERVAL_YEAR,
         val entitles: Boolean = false,
         val trial_days: Int = 0,
     )
@@ -60,7 +60,10 @@ class StripeClientImpl(
     )
 
     @Serializable
-    private data class ChangeResponse(val entitles: Boolean = false)
+    private data class ChangeResponse(
+        val entitles: Boolean = false,
+        val resumed: Boolean = false,
+    )
 
     @Serializable
     private data class CheckoutResponse(
@@ -80,6 +83,15 @@ class StripeClientImpl(
     )
 
     @Serializable
+    private data class RestoredSubscription(
+        val status: String? = null,
+        val trial_end: Long? = null,
+        val expires: Long? = null,
+        val cancel_at_period_end: Boolean = false,
+        val isActive: Boolean = true,
+    )
+
+    @Serializable
     private data class PurchaseResponse(
         val status: String = STATUS_PENDING,
         val restored: String? = null,
@@ -87,6 +99,9 @@ class StripeClientImpl(
         val refresh_token: String? = null,
         val sku: String? = null,
         val formatted_price: String? = null,
+        val subscription: RestoredSubscription? = null,
+        val credit_cents: Int? = null,
+        val credit_currency: String? = null,
     ) {
         val purchase: StripePurchase?
             get() {
@@ -94,6 +109,19 @@ class StripeClientImpl(
                 val refreshToken = refresh_token ?: return null
                 return StripePurchase(jwt, refreshToken, sku, formatted_price)
             }
+
+        val receipt: StripeReceipt?
+            get() = purchase_jwt?.let { StripeReceipt(it, sku, formatted_price) }
+
+        val terms: PurchaseTerms?
+            get() = PurchaseTerms(
+                status = subscription?.status,
+                trialEnd = subscription?.trial_end,
+                expires = subscription?.expires,
+                cancelAtPeriodEnd = subscription?.cancel_at_period_end ?: false,
+                creditCents = credit_cents,
+                creditCurrency = credit_currency,
+            ).orNull()
 
         fun covers(logger: Logger): Boolean = when (restored) {
             RESTORED_SUBSCRIPTION -> true
@@ -111,7 +139,7 @@ class StripeClientImpl(
     @Serializable
     private data class PortalResponse(val url: String? = null)
 
-    override suspend fun prices(): List<StripePrice>? = call("prices") { client ->
+    override suspend fun prices(): List<BillingOption>? = call("prices") { client ->
         val response = client.get(url("/stripe/prices"))
         val body = response.bodyAsText()
         if (!response.status.isSuccess()) {
@@ -123,7 +151,7 @@ class StripeClientImpl(
             return@call null
         }
         json.decodeFromString(PricesResponse.serializer(), body).prices.map {
-            StripePrice(
+            BillingOption(
                 priceId = it.price_id,
                 sku = it.sku,
                 amountCents = it.amount_cents,
@@ -204,11 +232,26 @@ class StripeClientImpl(
                 logger.w { "Checkout failed: HTTP 404 ${body.errorCode()}" }
                 Attempt.Answered(StripeCheckout.Failed)
             }
-            409 -> {
-                if (body.errorCode() != ERROR_SUBSCRIPTION_EXISTS) {
-                    logger.w { "Unexpected 409 from checkout: ${body.errorCode()}" }
+            409 -> when (val error = body.errorCode()) {
+                ERROR_ACCOUNT_IN_USE -> Attempt.Answered(
+                    StripeCheckout.AccountInUse(
+                        existingAccount = body.jsonField("existing_account").orEmpty(),
+                    )
+                )
+                ERROR_ALREADY_LINKED -> Attempt.Answered(StripeCheckout.AccountLinkConflict)
+                else -> {
+                    if (error != ERROR_SUBSCRIPTION_EXISTS) {
+                        logger.w { "Unexpected 409 from checkout: $error" }
+                    }
+                    Attempt.Answered(
+                        StripeCheckout.SubscriptionExists(
+                            product = body.jsonField("product"),
+                            receipt = json
+                                .decodeFromString(PurchaseResponse.serializer(), body)
+                                .receipt,
+                        )
+                    )
                 }
-                Attempt.Answered(StripeCheckout.SubscriptionExists(product = body.jsonField("product")))
             }
             429 -> Attempt.Answered(StripeCheckout.RateLimited)
             503 -> Attempt.Answered(StripeCheckout.Unavailable)
@@ -232,9 +275,9 @@ class StripeClientImpl(
             }
             val body = response.bodyAsText()
             when (response.status.value) {
-                in 200..299 -> StripeChange.Changed(
-                    entitles = json.decodeFromString(ChangeResponse.serializer(), body).entitles,
-                )
+                in 200..299 -> json
+                    .decodeFromString(ChangeResponse.serializer(), body)
+                    .let { StripeChange.Changed(entitles = it.entitles, resumed = it.resumed) }
                 400 -> if (body.errorCode() == ERROR_INVALID_PURCHASE_JWT) {
                     StripeChange.PurchaseGone
                 } else {
@@ -246,6 +289,7 @@ class StripeClientImpl(
                     }
                     StripeChange.NoProofOfPurchase
                 }
+                402 -> StripeChange.CardDeclined
                 404 -> if (body.errorCode() == ERROR_UNKNOWN_PURCHASE) {
                     StripeChange.PurchaseGone
                 } else {
@@ -326,7 +370,12 @@ class StripeClientImpl(
                         logger.w { "Restore response has no purchase" }
                         StripeRestore.Failed
                     } else {
-                        StripeRestore.Restored(purchase, covered = result.covers(logger))
+                        StripeRestore.Restored(
+                            purchase = purchase,
+                            covered = result.covers(logger),
+                            isActive = result.subscription?.isActive != false,
+                            terms = result.terms,
+                        )
                     }
                 }
                 400 -> if (body.errorCode() == ERROR_INVALID_EMAIL) {
@@ -334,7 +383,11 @@ class StripeClientImpl(
                 } else {
                     StripeRestore.InvalidCode
                 }
-                402 -> StripeRestore.SubscriptionInvalid
+                402 -> if (body.errorCode() == ERROR_NOTHING_TO_RESTORE) {
+                    StripeRestore.NothingToRestore
+                } else {
+                    StripeRestore.SubscriptionInvalid
+                }
                 429 -> StripeRestore.TooManyAttempts
                 503 -> StripeRestore.Unavailable
                 else -> {
@@ -381,7 +434,10 @@ class StripeClientImpl(
         private const val RESTORED_SUBSCRIPTION = "subscription"
         private const val RESTORED_CUSTOMER = "customer"
         private const val ERROR_SUBSCRIPTION_EXISTS = "subscription_exists"
+        private const val ERROR_ACCOUNT_IN_USE = "stripe_account_in_use"
+        private const val ERROR_ALREADY_LINKED = "already_linked"
         private const val ERROR_INVALID_EMAIL = "invalid_email"
+        private const val ERROR_NOTHING_TO_RESTORE = "nothing_to_restore"
         private const val ERROR_INVALID_PURCHASE_JWT = "invalid_purchase_jwt"
         private const val ERROR_UNKNOWN_PURCHASE = "unknown_purchase"
         private const val CALL_TIMEOUT_MILLIS = 20_000L

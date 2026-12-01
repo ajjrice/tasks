@@ -29,6 +29,7 @@ internal fun Map<String, SubtaskNode>.merged(
                     parentKey = parentKey,
                     sequence = 0L,
                     task = row.task,
+                    blocked = row.isBlocked,
                 )
                 arrived.add(key)
             }
@@ -39,11 +40,12 @@ internal fun Map<String, SubtaskNode>.merged(
                     task = row.task,
                     parentKey = parentKey,
                     sequence = 0L,
+                    blocked = row.isBlocked,
                 )
                 arrived.add(key)
             }
             else -> {
-                updated[key] = current.copy(task = row.task)
+                updated[key] = current.copy(task = row.task, blocked = row.isBlocked)
             }
         }
     }
