@@ -63,6 +63,7 @@ import org.tasks.compose.edit.MarkdownEditField
 import org.tasks.compose.edit.ParentBreadcrumb
 import org.tasks.compose.edit.PrioritySection
 import org.tasks.compose.edit.RecurrencePickerDialog
+import org.tasks.compose.edit.DeferRow
 import org.tasks.compose.edit.ProjectRulesRow
 import org.tasks.compose.edit.RepeatRow
 import org.tasks.compose.edit.StartDateRow
@@ -76,6 +77,7 @@ import org.tasks.compose.pickers.DueDatePickerSheet
 import org.tasks.compose.pickers.StartDatePickerSheet
 import org.tasks.compose.pickers.alarmFromSelection
 import org.tasks.compose.pickers.alarmToSelection
+import org.tasks.compose.pickers.deferSelection
 import org.tasks.compose.pickers.dueDateFromSelection
 import org.tasks.compose.pickers.dueDateToSelection
 import org.tasks.time.is24HourFormat
@@ -603,6 +605,12 @@ fun TaskEditScreen(
                                 showStartDatePicker = true
                             },
                         )
+                        // One-tap deferral: hide-until = now + duration, no due
+                        // date and no clock-time entry required.
+                        DeferRow(onSelect = { minutes ->
+                            val (day, time) = deferSelection(currentTimeMillis(), minutes)
+                            viewModel.setStartDate(day, time)
+                        })
                         // Project rules live with the scheduling attributes (spec O6)
                         ProjectRulesRow(
                             projectRules = state.task.projectRules,

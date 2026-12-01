@@ -833,4 +833,10 @@
         <item quantity="other">Delete %1$d tasks</item>
     </plurals>
     <string name="sync_now">Sync now</string>
+    <string name="defer_15_min" translatable="false">15m</string>
+    <string name="defer_30_min" translatable="false">30m</string>
+    <string name="defer_1_hour" translatable="false">1h</string>
+    <string name="defer_2_hours" translatable="false">2h</string>
+    <string name="defer_4_hours" translatable="false">4h</string>
+    <string name="defer_8_hours" translatable="false">8h</string>
 </resources>
