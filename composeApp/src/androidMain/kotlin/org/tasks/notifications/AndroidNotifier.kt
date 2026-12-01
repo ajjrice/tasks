@@ -154,7 +154,9 @@ class AndroidNotifier(
                 .setWhen(entry.timestamp)
                 .setShowWhen(true)
                 .setTicker(title)
-                .setAutoCancel(true)
+                // Stay in the shade until the user dismisses it or the task is
+                // completed/deleted (TaskSaver cancels through Notifier.cancel).
+                .setOngoing(true)
                 .setOnlyAlertOnce(false)
                 .setContentIntent(contentIntent)
             try {
