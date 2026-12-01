@@ -66,6 +66,10 @@ class TasksApplication : Application() {
                 tasksPreferences = koin.get<TasksPreferences>(),
             )
             OpenTaskContentObserver.registerObserver(this@TasksApplication, observer)
+            // Re-arm reminders after every cold start: channels exist, overdue
+            // alarms fire as catch-up, and the AlarmManager points at the next one
+            // (pending alarms do not survive reboot/update on their own).
+            koin.get<org.tasks.notifications.AndroidNotifier>().kick("application start")
         }
     }
 }

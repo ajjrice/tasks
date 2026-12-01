@@ -1,0 +1,200 @@
+package org.tasks.notifications
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import co.touchlab.kermit.Logger
+import com.todoroo.astrid.alarms.AlarmService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.tasks.MainActivity
+import org.tasks.data.dao.NotificationDao
+import org.tasks.data.dao.TaskDao
+import org.tasks.data.entity.Notification
+import org.tasks.service.UpgradeState
+import org.tasks.time.DateTimeUtils2.currentTimeMillis
+
+private const val TAG = "AndroidNotifier"
+
+/**
+ * Real Android reminder delivery for the composeApp build, replacing the no-op
+ * stub that shipped while the port was unfinished.
+ *
+ * The engine (AlarmService: alarm rows from due date + reminder time + recurrence,
+ * quiet-hours adjustment, snooze) is shared KMP code and already maintained by the
+ * shared TaskEditViewModel on every save. This class is the Android runtime that
+ * consumes it: a notification channel pair, one exact AlarmManager alarm pointing at
+ * the next alarm time, and the present/cancel plumbing onto NotificationManagerCompat.
+ *
+ * Alarm times are `task id`-keyed notification ids, matching the legacy app, so
+ * cancelling by task id is exact. Every entry point is idempotent and safe to call
+ * from a BroadcastReceiver with goAsync() (see Receivers.kt).
+ */
+class AndroidNotifier(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val upgradeState: UpgradeState,
+    private val alarmService: () -> AlarmService,
+    private val notificationDao: NotificationDao,
+    private val taskDao: TaskDao,
+) : Notifier {
+
+    private val notificationManager: NotificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private val alarmManager: AlarmManager =
+        context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    // ---- lifecycle -------------------------------------------------------
+
+    /** Create channels (idempotent) and run a trigger-and-reschedule pass. */
+    suspend fun kick(caller: String) {
+        createChannels()
+        upgradeState.awaitReady("AndroidNotifier kick ($caller)")
+        triggerPass()
+    }
+
+    fun createChannels() {
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_REMINDERS,
+                "Reminders",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Task due-date and reminder-time notifications"
+            },
+        )
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_MISCELLANEOUS,
+                "Other",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Silent ongoing notifications"
+            },
+        )
+    }
+
+    // ---- Notifier --------------------------------------------------------
+
+    override suspend fun cancel(id: Long, reason: CancelReason) =
+        cancel(listOf(id), reason)
+
+    override suspend fun cancel(ids: List<Long>, reason: CancelReason) {
+        Logger.d(tag = TAG) { "Cancelling notifications for $ids reason=$reason" }
+        val manager = NotificationManagerCompat.from(context)
+        ids.forEach { manager.cancel(it.toInt()) }
+        notificationDao.deleteAll(ids)
+    }
+
+    override suspend fun cancelAll(reason: CancelReason) {
+        cancel(notificationDao.getAll(), reason)
+    }
+
+    /**
+     * A task changed (TaskSaver calls this after every save): run a pass now —
+     * AlarmService.triggerAlarms returns the *next* alarm time as a side effect,
+     * so this both delivers anything due and re-arms the alarm for the new state.
+     */
+    override fun triggerNotifications() {
+        scope.launch { triggerPass() }
+    }
+
+    override suspend fun updateTimerNotification() {
+        // Timers are a legacy-app feature; not ported (SPEC v3).
+    }
+
+    // ---- alarm plumbing --------------------------------------------------
+
+    /**
+     * Deliver everything due and re-arm the AlarmManager for the next alarm.
+     * Runs the same path the alarm receiver uses, so startup/boot/save all share
+     * one implementation.
+     */
+    suspend fun triggerPass() {
+        createChannels()
+        val next = alarmService().triggerAlarms { due -> present(due) }
+        scheduleAlarm(next)
+    }
+
+    /** Queue rows + post OS notifications for the due batch; returns handled task ids. */
+    private suspend fun present(due: List<Notification>): Collection<Long> {
+        val manager = NotificationManagerCompat.from(context)
+        val handled = mutableListOf<Long>()
+        if (due.isEmpty()) {
+            return handled
+        }
+        notificationDao.insertAll(due)
+        due.forEach { entry ->
+            val task = taskDao.fetch(entry.taskId)
+            if (task == null || task.isCompleted || task.isDeleted) {
+                notificationDao.delete(entry.taskId)
+                return@forEach
+            }
+            val title = task.title
+            val contentIntent = PendingIntent.getActivity(
+                context,
+                entry.taskId.toInt(),
+                Intent(context, MainActivity::class.java)
+                    .putExtra(EXTRA_TASK_ID, entry.taskId)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setSmallIcon(org.tasks.R.drawable.ic_notification_reminder)
+                .setContentTitle(title)
+                .setContentText(task.notes.orEmpty().ifBlank { null })
+                .setWhen(entry.timestamp)
+                .setShowWhen(true)
+                .setTicker(title)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setContentIntent(contentIntent)
+            try {
+                manager.notify(entry.taskId.toInt(), builder.build())
+                handled += entry.taskId
+            } catch (e: SecurityException) {
+                // POST_NOTIFICATIONS revoked: keep the queue, drop the presentation.
+                Logger.w(tag = TAG) { "Notification permission revoked; not presenting ${entry.taskId}" }
+            }
+        }
+        return handled
+    }
+
+    private fun scheduleAlarm(next: Long) {
+        val intent = Intent(context, ReminderReceiver::class.java)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        if (next <= 0L) {
+            alarmManager.cancel(pending)
+            return
+        }
+        val time = maxOf(next, currentTimeMillis())
+        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                alarmManager.canScheduleExactAlarms()
+        if (exact) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
+        } else {
+            // No exact-alarm permission: best-effort window alarm (SPEC D4).
+            alarmManager.setWindow(AlarmManager.RTC_WAKEUP, time, 10 * 60_000L, pending)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_REMINDERS = "notifications"
+        const val CHANNEL_MISCELLANEOUS = "notifications_miscellaneous"
+        const val EXTRA_TASK_ID = "task_id"
+        private const val ALARM_REQUEST_CODE = 91
+    }
+}

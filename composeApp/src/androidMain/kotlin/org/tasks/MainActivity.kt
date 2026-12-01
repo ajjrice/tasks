@@ -1,6 +1,9 @@
 package org.tasks
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,8 +21,18 @@ import org.koin.compose.koinInject
 import org.tasks.auth.TasksServerEnvironment
 
 class MainActivity : ComponentActivity() {
+    private val requestNotifications =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // SPEC-android-notifications.md: ask once per launch while ungranted (API 33+).
+        // A permanent denial returns immediately without a dialog.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         enableEdgeToEdge()
         setContent {
             KoinContext {

@@ -40,7 +40,7 @@ import org.tasks.data.db.CommonMigrations
 import org.tasks.data.db.Database
 import org.tasks.data.db.setBundledDriver
 import org.tasks.kmp.createDataStore
-import org.tasks.notifications.CancelReason
+import org.tasks.notifications.AndroidNotifier
 import org.tasks.notifications.Notifier
 import org.tasks.preferences.TasksPreferences
 import org.tasks.security.AndroidKeyStoreEncryption
@@ -54,15 +54,17 @@ actual fun platformModule(): Module = module {
     single<org.tasks.compose.SystemAnimationScaleWriter> {
         org.tasks.compose.AndroidSystemAnimationScale(androidContext())
     }
-    factory<Notifier> {
-        object : Notifier {
-            override suspend fun cancel(id: Long, reason: CancelReason) {}
-            override suspend fun cancel(ids: List<Long>, reason: CancelReason) {}
-            override suspend fun cancelAll(reason: CancelReason) {}
-            override fun triggerNotifications() {}
-            override suspend fun updateTimerNotification() {}
-        }
+    single<AndroidNotifier> {
+        AndroidNotifier(
+            context = androidContext(),
+            scope = get(),
+            upgradeState = get(),
+            alarmService = { get() },
+            notificationDao = get(),
+            taskDao = get(),
+        )
     }
+    single<Notifier> { get<AndroidNotifier>() }
     factory<TaskCleanup> { object : TaskCleanup {} }
     factory<Reporting> {
         val tasksPreferences = get<TasksPreferences>()
