@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.launch
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +56,11 @@ class SwipeRevealAction(
  * row) retracts the panel. The horizontal draggable only claims gestures the
  * row's children (title field, buttons) don't consume first, so text editing
  * and the drag handle are unaffected.
+ *
+ * The panel is a `matchParentSize` Box with the tiles centred into its trailing
+ * edge: the pre-existing (and on-device-verified) swipe-to-delete took exactly
+ * that shape, while an aligned sibling `Row` painted nothing behind the sliding
+ * row on Android (2026-12-01). Keep the panel in that shell.
  */
 @Composable
 fun SwipeToRevealRow(
@@ -79,40 +83,45 @@ fun SwipeToRevealRow(
         }
     }
     Box(modifier = modifier.clipToBounds()) {
-        // Trailing tiles, drawn behind the row. Each tile is its own button so
-        // partial reveals expose whole actions only (Gmail-style snapping).
-        Row(
+        // Trailing tiles, drawn behind the row inside a full-size panel. Each
+        // tile is its own button so partial reveals expose whole actions only
+        // (Gmail-style snapping); the panel itself is transparent.
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically,
+                .matchParentSize(),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            actions.forEachIndexed { index, action ->
-                // Tile i is fully visible once the row has moved
-                // (actions.size - i) * actionWidth pixels left.
-                val visible = -offsetX.value >= (actions.size - index) * actionWidthPx - 0.5f
-                Box(
-                    modifier = Modifier
-                        .width(SwipeActionWidth)
-                        .fillMaxHeight()
-                        .background(action.containerColor)
-                        .clickable(enabled = visible && revealed, onClick = action.onClick)
-                        .testTag(action.testTag),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SymbolIcon(
-                            name = action.icon,
-                            contentDescription = null,
-                            tint = action.contentColor,
-                        )
-                        Text(
-                            text = action.label,
-                            color = action.contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+            Row(
+                modifier = Modifier.fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions.forEachIndexed { index, action ->
+                    // Tile i is fully visible once the row has moved
+                    // (actions.size - i) * actionWidth pixels left.
+                    val visible = -offsetX.value >= (actions.size - index) * actionWidthPx - 0.5f
+                    Box(
+                        modifier = Modifier
+                            .width(SwipeActionWidth)
+                            .fillMaxHeight()
+                            .background(action.containerColor)
+                            .clickable(enabled = visible && revealed, onClick = action.onClick)
+                            .testTag(action.testTag),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SymbolIcon(
+                                name = action.icon,
+                                contentDescription = null,
+                                tint = action.contentColor,
+                            )
+                            Text(
+                                text = action.label,
+                                color = action.contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
             }
