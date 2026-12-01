@@ -62,6 +62,10 @@ fun rememberDrawerContentWidth(
         )
         val countStyle = typography.bodyMedium.copy(fontSize = style.fontSize)
         val buttonLabelStyle = typography.labelLarge
+        // TextButton metrics: contentPadding horizontal 24dp + implicit 80dp
+        // minimum width (the drawer rows don't relax the interactive minimum).
+        fun buttonWidth(label: String): Dp =
+            maxOf(80.dp, textWidth(label, buttonLabelStyle) + 24.dp * 2)
         val icon = style.iconSize
         val button = style.iconButtonSize
         // Surface insets on both sides + the row's 16dp start padding.
@@ -90,7 +94,7 @@ fun rememberDrawerContentWidth(
                     if (collapsible) trailing += button
                     if (item.canAdd) {
                         trailing += if (isEmptyListAccount) {
-                            textWidth(createAList, buttonLabelStyle) + 32.dp
+                        buttonWidth(createAList)
                         } else {
                             button
                         }
@@ -109,7 +113,7 @@ fun rememberDrawerContentWidth(
                         textWidth(signInLabel, headerTitleStyle),
                         textWidth(notSignedIn, subtitleStyle),
                     ) +
-                    textWidth(signInLabel, buttonLabelStyle) + 32.dp
+                    buttonWidth(signInLabel)
             }
             if (width > max) max = width
         }
