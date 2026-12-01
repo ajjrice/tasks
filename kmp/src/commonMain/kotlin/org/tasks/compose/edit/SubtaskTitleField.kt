@@ -60,6 +60,7 @@ internal fun RowScope.SubtaskTitleField(
     onTitleChange: (String) -> Unit,
     onAddAnother: () -> Unit,
     onRemove: () -> Unit,
+    onDeleteTask: () -> Unit = {},
     onMoveFocus: (Int) -> Unit,
     onCaretPlaced: () -> Unit,
     onFocused: () -> Unit,
@@ -162,6 +163,18 @@ internal fun RowScope.SubtaskTitleField(
                 if (event.key == Key.Backspace && field.text.isEmpty()) {
                     if (event.type == KeyEventType.KeyDown) {
                         onRemove()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                // The forward-Delete key removes the whole subtask: the desktop
+                // counterpart of the swipe-revealed DELETE tile (2026-12-01).
+                // Soft keyboards don't emit Key.Delete, so this is keyboard-only,
+                // and intercepting it before the text field costs nothing - the
+                // mac binding is fn+Delete, backspace (the labelled key) stays
+                // plain text editing above.
+                if (event.key == Key.Delete) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        onDeleteTask()
                     }
                     return@onPreviewKeyEvent true
                 }

@@ -168,7 +168,11 @@ fun SubtasksSection(
                                         onIndentSubtask = onIndentSubtask,
                                         onMoveSubtask = onMoveSubtask,
                                     )
-                                    SubtaskRowContent(
+                                    // Compact rows hide the explicit delete button, so the
+                                    // swipe affordance is their only delete route; wide rows
+                                    // keep the button and skip the swipe (2026-12-01 request).
+                                    val rowContent: @Composable () -> Unit = {
+                                        SubtaskRowContent(
                                         node = node,
                                         completed = row.completed,
                                         indent = drag.indent,
@@ -202,7 +206,29 @@ fun SubtasksSection(
                                         caretLanding = caret.landingFor(node.key),
                                         onCaretPlaced = caret::placed,
                                         onFocused = { onSubtaskFocused(node.key) },
-                                    )
+                                        )
+                                    }
+                                    if (compact && !node.deleted) {
+                                        // Thunderbird-style: the row keeps its own
+                                        // background and slides over a trailing
+                                        // DELETE tile; the row itself is never tinted.
+                                        val scheme = MaterialTheme.colorScheme
+                                        SwipeToRevealRow(
+                                            actions = listOf(
+                                                SwipeRevealAction(
+                                                    icon = TasksIcons.DELETE,
+                                                    label = stringResource(Res.string.delete),
+                                                    containerColor = scheme.errorContainer,
+                                                    contentColor = scheme.onErrorContainer,
+                                                    testTag = SWIPE_DELETE_TAG,
+                                                    onClick = { onRemoveSubtask(node) },
+                                                ),
+                                            ),
+                                            rowBackground = scheme.surfaceContainerLowest,
+                                        ) { rowContent() }
+                                    } else {
+                                        rowContent()
+                                    }
                                 }
                             }
                         }
@@ -380,6 +406,7 @@ private fun SubtaskRowContent(
                 onTitleChange = onTitleChange,
                 onAddAnother = onAddAnother,
                 onRemove = onRemove,
+                onDeleteTask = onDelete,
                 onMoveFocus = onMoveFocus,
                 onCaretPlaced = onCaretPlaced,
                 onFocused = onFocused,
@@ -423,7 +450,15 @@ private fun SubtaskRowActions(
                 tint = tint,
             )
         }
-        compact -> SubtaskMenu(onOpen = onOpen, onDelete = onDelete)
+        compact -> IconButton(onClick = onOpen) {
+            // Three dots open the subtask directly; deletion moved to the row's
+            // swipe-to-reveal panel (SwipeToRevealRow) on 2026-12-01.
+            SymbolIcon(
+                name = TasksIcons.MORE_VERT,
+                contentDescription = stringResource(Res.string.edit_task),
+                tint = tint,
+            )
+        }
         else -> {
             IconButton(onClick = onOpen) {
                 SymbolIcon(
