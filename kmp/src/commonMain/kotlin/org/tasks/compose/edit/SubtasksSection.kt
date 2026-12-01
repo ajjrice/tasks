@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -139,8 +141,13 @@ fun SubtasksSection(
             }
             val block = rememberBlockDragState()
             val caret = rememberCaretHandoff(subtasks)
+            val listStyle = LocalEditRowStyle.current
             TaskEditCard(position = CardPosition.Last) {
-                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                // Relax the M3 48dp minimum touch target so the row-spacing
+                // slider can actually drive row height: at small spacings the
+                // icon buttons' touch-target floor would otherwise set it.
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Column(modifier = Modifier.padding(vertical = listStyle.innerCardSpacing)) {
                     key(block.rebuildKey) {
                         ReorderableColumn(
                             list = subtasks,
@@ -222,6 +229,7 @@ fun SubtasksSection(
                             }
                         }
                     }
+                }
                 }
             }
             if (block.reservedPx > 0) {
@@ -326,6 +334,36 @@ private fun SubtaskRowContent(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = rowStyle.fontSize,
+        // Scale the line height with the configured font size (same 1.5
+        // ratio bodyLarge uses: 16sp/24sp), so multi-line titles and the
+        // row height shrink with small fonts instead of keeping the
+        // fixed 24sp line box.
+        lineHeight = rowStyle.fontSize * 1.5f,
+        color = when {
+            doomed -> MaterialTheme.colorScheme.onErrorContainer
+            // Blocked reads grey in the task list; mirror it here (TaskEditViewModel dims
+            // the opened task's own title the same way). Source: SubtaskNode.blocked,
+            // the query's TaskContainer.isBlocked verdict, kept in sync on every merge.
+            completed || node.blocked || node.task.isHidden -> MaterialTheme.colorScheme.outline
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        textDecoration = if (completed || doomed) {
+            TextDecoration.LineThrough
+        } else {
+            null
+        },
+        textDirection = TextDirection.Content,
+    )
+    // Centre the row's icons on the first text line. The title block is
+    // rowSpacing + lineHeight + rowSpacing tall, so its first line's centre
+    // sits at rowSpacing + lineHeight/2; icon buttons (sized to the line box,
+    // floor 32dp for touch) are offset by half their own size from it.
+    val titleLineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+    val firstLineCenter = rowStyle.rowSpacing + titleLineHeight / 2
+    val iconButtonSize = (titleLineHeight + rowStyle.innerCardSpacing * 2).coerceAtLeast(32.dp)
+    val iconButtonTop = (firstLineCenter - iconButtonSize / 2).coerceAtLeast(0.dp)
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
@@ -349,12 +387,16 @@ private fun SubtaskRowContent(
             ),
     ) {
         if (doomed) {
-            Spacer(modifier = Modifier.padding(top = rowStyle.rowSpacing).size(24.dp))
+            Spacer(
+                modifier = Modifier
+                    .padding(top = (firstLineCenter - 12.dp).coerceAtLeast(0.dp))
+                    .size(24.dp),
+            )
         } else {
             DragHandle(
                 modifier = handleModifier
                     .testTag("$DRAG_HANDLE_TAG${node.key}")
-                    .padding(top = rowStyle.rowSpacing),
+                    .padding(top = (firstLineCenter - 12.dp).coerceAtLeast(0.dp)),
                 tint = iconTint.copy(alpha = DisabledAlpha),
             )
         }
@@ -363,29 +405,8 @@ private fun SubtaskRowContent(
             priority = node.task.priority,
             onClick = onComplete,
             enabled = !doomed,
-            modifier = Modifier.padding(top = (rowStyle.rowSpacing - 8.dp).coerceAtLeast(0.dp)),
-        )
-        val titleStyle = MaterialTheme.typography.bodyLarge.copy(
-            fontSize = rowStyle.fontSize,
-            // Scale the line height with the configured font size (same 1.5
-            // ratio bodyLarge uses: 16sp/24sp), so multi-line titles and the
-            // row height shrink with small fonts instead of keeping the
-            // fixed 24sp line box.
-            lineHeight = rowStyle.fontSize * 1.5f,
-            color = when {
-                doomed -> MaterialTheme.colorScheme.onErrorContainer
-                // Blocked reads grey in the task list; mirror it here (TaskEditViewModel dims
-                // the opened task's own title the same way). Source: SubtaskNode.blocked,
-                // the query's TaskContainer.isBlocked verdict, kept in sync on every merge.
-                completed || node.blocked || node.task.isHidden -> MaterialTheme.colorScheme.outline
-                else -> MaterialTheme.colorScheme.onSurface
-            },
-            textDecoration = if (completed || doomed) {
-                TextDecoration.LineThrough
-            } else {
-                null
-            },
-            textDirection = TextDirection.Content,
+            size = iconButtonSize,
+            modifier = Modifier.padding(top = iconButtonTop),
         )
         if (doomed) {
             Text(
@@ -426,6 +447,8 @@ private fun SubtaskRowContent(
             doomed = doomed,
             compact = compact,
             tint = iconTint,
+            buttonSize = iconButtonSize,
+            modifier = Modifier.padding(top = iconButtonTop),
             onOpen = onOpen,
             onDelete = onDelete,
             onRestore = onRestore,
@@ -438,19 +461,21 @@ private fun SubtaskRowActions(
     doomed: Boolean,
     compact: Boolean,
     tint: Color,
+    buttonSize: Dp,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onRestore: () -> Unit,
 ) {
     when {
-        doomed -> IconButton(onClick = onRestore) {
+        doomed -> IconButton(onClick = onRestore, modifier = modifier.size(buttonSize)) {
             SymbolIcon(
                 name = TasksIcons.RESTORE_FROM_TRASH,
                 contentDescription = stringResource(Res.string.undo_delete),
                 tint = tint,
             )
         }
-        compact -> IconButton(onClick = onOpen) {
+        compact -> IconButton(onClick = onOpen, modifier = modifier.size(buttonSize)) {
             // Three dots open the subtask directly; deletion moved to the row's
             // swipe-to-dismiss (SwipeToDismissRow) on 2026-12-01.
             SymbolIcon(
@@ -460,14 +485,14 @@ private fun SubtaskRowActions(
             )
         }
         else -> {
-            IconButton(onClick = onOpen) {
+            IconButton(onClick = onOpen, modifier = modifier.size(buttonSize)) {
                 SymbolIcon(
                     name = TasksIcons.EDIT,
                     contentDescription = stringResource(Res.string.edit_task),
                     tint = tint,
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, modifier = modifier.size(buttonSize)) {
                 SymbolIcon(
                     name = TasksIcons.DELETE,
                     contentDescription = stringResource(Res.string.delete),
@@ -484,9 +509,10 @@ private fun CompleteButton(
     priority: Int,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    size: Dp = 40.dp,
     modifier: Modifier = Modifier,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(40.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(size)) {
         SymbolIcon(
             name = if (completed) TasksIcons.CHECK_CIRCLE else TasksIcons.RADIO_BUTTON_UNCHECKED,
             filled = completed,

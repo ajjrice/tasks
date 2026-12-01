@@ -74,6 +74,10 @@ private fun RuleSwitchCard(
     onCheckedChanged: (Boolean) -> Unit,
 ) {
     TaskEditCard(position = position) {
+        // Appearance follows the edit-screen sliders like every other row
+        // (LocalEditRowStyle): spacing = row padding, title = value font,
+        // summary = the shrunk secondary font.
+        val rowStyle = LocalEditRowStyle.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -81,19 +85,19 @@ private fun RuleSwitchCard(
                 .padding(
                     start = TaskEditCardHorizontalPadding,
                     end = TaskEditCardHorizontalPadding,
-                    top = 12.dp,
-                    bottom = 12.dp,
+                    top = rowStyle.rowSpacing,
+                    bottom = rowStyle.rowSpacing,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = rowStyle.fontSize),
                 )
                 Text(
                     text = summary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = rowStyle.summaryFontSize),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

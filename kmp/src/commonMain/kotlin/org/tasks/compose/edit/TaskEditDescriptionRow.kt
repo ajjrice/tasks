@@ -29,6 +29,7 @@ fun DescriptionRow(
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val showPreview = !focused && description.isNotEmpty()
+    val rowStyle = LocalEditRowStyle.current
     TaskEditCard(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -36,7 +37,7 @@ fun DescriptionRow(
                     if (showPreview) Modifier.clickable { focusRequester.requestFocus() }
                     else Modifier
                 )
-                .padding(top = 20.dp, bottom = if (showPreview) 8.dp else 20.dp),
+                .padding(top = rowStyle.rowSpacing, bottom = if (showPreview) 8.dp else rowStyle.rowSpacing),
         ) {
             TaskEditSectionLabel(
                 text = stringResource(Res.string.TEA_note_label),
@@ -44,8 +45,11 @@ fun DescriptionRow(
             )
             Spacer(modifier = Modifier.height(6.dp))
             val descriptionStyle = MaterialTheme.typography.bodyMedium.copy(
+                // Secondary text scales with the edit-screen font slider too
+                // (bodyMedium sits 2sp under the value text: same delta).
+                fontSize = rowStyle.summaryFontSize,
+                lineHeight = rowStyle.summaryFontSize * 1.45f,
                 color = MaterialTheme.colorScheme.onSurface,
-                lineHeight = 20.sp,
             )
             MarkdownEditField(
                 value = description,

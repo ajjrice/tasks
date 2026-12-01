@@ -6,6 +6,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.max
 import org.tasks.viewmodel.TaskEditPreferencesViewModel
 
 /**
@@ -27,6 +28,22 @@ data class EditRowStyle(
 ) {
     val fontSize: TextUnit = fontSizeSp.sp
     val rowSpacing = rowSpacingDp.dp
+
+    /** Secondary/summary text: the value font shrunk by 2sp (floor 10). */
+    val summaryFontSize: TextUnit = max(10, fontSizeSp - 2).sp
+
+    /**
+     * Title line box used to centre row icons on the first text line: the
+     * scaled line height (bodyLarge's 1.5 ratio) between two row paddings.
+     */
+    val titleLineHeightSp: Float = fontSizeSp * 1.5f
+
+    /**
+     * Padding inside list cards around stacked rows (the subtask list). Half
+     * the row spacing keeps the historic 8dp at the default 16, and collapses
+     * to nothing at 0 so dense settings really are dense.
+     */
+    val innerCardSpacing = (rowSpacingDp / 2).dp
 }
 
 val DEFAULT_EDIT_ROW_STYLE = EditRowStyle()
