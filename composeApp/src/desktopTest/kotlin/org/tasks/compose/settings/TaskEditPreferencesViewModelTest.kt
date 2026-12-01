@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,5 +59,26 @@ class TaskEditPreferencesViewModelTest {
         preferences.set(TasksPreferences.taskEditBackButtonSaves, true)
         val state = viewModel().loadedState()
         assertTrue(state.backButtonSaves)
+    }
+
+    @Test
+    fun appearanceDefaultsMatchTaskList() = runBlocking {
+        val state = viewModel().loadedState()
+        assertEquals(16, state.fontSize)
+        assertEquals(16, state.rowSpacing)
+    }
+
+    @Test
+    fun sliderUpdatesPersist() = runBlocking {
+        val vm = viewModel()
+        vm.loadedState()
+        vm.updateSlider(TaskEditPreferencesViewModel.SliderOption.FONT_SIZE, 22)
+        vm.updateSlider(TaskEditPreferencesViewModel.SliderOption.ROW_SPACING, 6)
+        assertEquals(22, vm.state.value.fontSize)
+        assertEquals(6, vm.state.value.rowSpacing)
+        assertEquals(22, preferences.get(TasksPreferences.editFontSize, 0))
+        assertEquals(6, preferences.get(TasksPreferences.editRowSpacing, 0))
+        assertEquals(22, viewModel().loadedState().fontSize)
+        assertEquals(6, viewModel().loadedState().rowSpacing)
     }
 }

@@ -25,7 +25,8 @@ import org.tasks.compose.settings.CardPosition
 
 val TaskEditCardHorizontalPadding = 20.dp
 
-private val RowVerticalPadding = 16.dp
+// Row vertical padding now follows the "Edit screen options" row-spacing
+// slider via LocalEditRowStyle (default 16dp, the historic value).
 private val IconChipSize = 40.dp
 private val IconChipRadius = 10.dp
 private val IconTextGap = 16.dp
@@ -73,8 +74,8 @@ fun TaskEditCardRow(
                 modifier = Modifier.padding(
                     start = TaskEditCardContentStartPadding,
                     end = TaskEditCardHorizontalPadding,
-                    top = RowVerticalPadding,
-                    bottom = RowVerticalPadding,
+                    top = LocalEditRowStyle.current.rowSpacing,
+                    bottom = LocalEditRowStyle.current.rowSpacing,
                 ),
                 content = content,
             )
@@ -92,11 +93,12 @@ fun TaskEditCardRowContent(
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    val rowStyle = LocalEditRowStyle.current
     Row(
         verticalAlignment = Alignment.Top,
         modifier = modifier.padding(
             horizontal = TaskEditCardHorizontalPadding,
-            vertical = RowVerticalPadding,
+            vertical = rowStyle.rowSpacing,
         ),
     ) {
         if (icon != null) {
@@ -123,8 +125,12 @@ fun TaskEditCardRowContent(
                 TaskEditSectionLabel(text = title)
             }
             val base = MaterialTheme.typography.bodyLarge
-            val valueStyle = remember(base, valueColor) {
-                base.copy(color = valueColor, fontWeight = FontWeight.Medium)
+            val valueStyle = remember(base, valueColor, rowStyle.fontSizeSp) {
+                base.copy(
+                    color = valueColor,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = rowStyle.fontSize,
+                )
             }
             Text(text = value, style = valueStyle)
         }

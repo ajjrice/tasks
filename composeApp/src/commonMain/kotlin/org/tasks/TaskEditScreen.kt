@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import co.touchlab.kermit.Logger
 import org.jetbrains.compose.resources.stringResource
@@ -47,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.tasks.compose.edit.LocalTaskEditDependencies
+import org.tasks.preferences.TasksPreferences
 import org.tasks.themes.isDarkTheme
 import org.tasks.compose.PlatformBackHandler
 import org.tasks.compose.edit.AlarmsSection
@@ -56,6 +59,8 @@ import org.tasks.compose.edit.DescriptionRow
 import org.tasks.compose.edit.DiscardChangesDialog
 import org.tasks.compose.edit.DueDateRow
 import org.tasks.compose.edit.EditScreenSection
+import org.tasks.compose.edit.EditRowStyle
+import org.tasks.compose.edit.LocalEditRowStyle
 import org.tasks.compose.edit.FloatingToolbarBottomMargin
 import org.tasks.compose.edit.ListPickerDialog
 import org.tasks.compose.edit.MoveIntoTaskPanel
@@ -97,6 +102,7 @@ import org.tasks.time.noon
 import org.tasks.themes.TasksIcons
 import org.tasks.viewmodel.FilterPickerViewModel
 import org.tasks.viewmodel.EditScreenCustomizationViewModel
+import org.tasks.viewmodel.TaskEditPreferencesViewModel
 import org.tasks.viewmodel.TaskEditViewModel
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.back
@@ -146,6 +152,20 @@ fun TaskEditScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val dependencies = LocalTaskEditDependencies.current
+    // Edit-row appearance (font size, row spacing) from the "Edit screen
+    // options" pane - same collection pattern as the task list's TaskRowStyle.
+    val tasksPreferences = koinInject<TasksPreferences>()
+    val editFontSize by tasksPreferences
+        .flow(TasksPreferences.editFontSize, TaskEditPreferencesViewModel.DEFAULT_EDIT_FONT_SIZE)
+        .distinctUntilChanged()
+        .collectAsState(initial = TaskEditPreferencesViewModel.DEFAULT_EDIT_FONT_SIZE)
+    val editRowSpacing by tasksPreferences
+        .flow(TasksPreferences.editRowSpacing, TaskEditPreferencesViewModel.DEFAULT_EDIT_ROW_SPACING)
+        .distinctUntilChanged()
+        .collectAsState(initial = TaskEditPreferencesViewModel.DEFAULT_EDIT_ROW_SPACING)
+    val editRowStyle = remember(editFontSize, editRowSpacing) {
+        EditRowStyle(fontSizeSp = editFontSize, rowSpacingDp = editRowSpacing)
+    }
     val currentOnClose by rememberUpdatedState(onClose)
     val log = remember { Logger.withTag("TaskEditScreen") }
     LaunchedEffect(viewModel) {
@@ -220,6 +240,7 @@ fun TaskEditScreen(
         }
     }
 
+    CompositionLocalProvider(LocalEditRowStyle provides editRowStyle) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
@@ -885,6 +906,7 @@ fun TaskEditScreen(
                 }
             }
         }
+    }
     }
 }
 

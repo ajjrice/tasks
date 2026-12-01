@@ -184,6 +184,11 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         // launch so its historical Escape-to-save back behaviour remains the default.
         val taskEditBackButtonSaves = booleanPreferencesKey("task_edit_back_button_saves")
 
+        // Edit-screen row appearance, mirroring the task list sliders: the value
+        // text size in sp and the row vertical padding in dp.
+        val editFontSize = intPreferencesKey("edit_font_size")
+        val editRowSpacing = intPreferencesKey("edit_row_spacing")
+
         // Customize edit screen: JSON array of {"id","enabled"} entries in the user's
         // display order (hidden rows stay in the list so re-enabling restores their spot).
         // A null/absent value means the canonical order with every section enabled.

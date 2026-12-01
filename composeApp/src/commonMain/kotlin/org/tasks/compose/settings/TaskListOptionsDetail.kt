@@ -313,7 +313,7 @@ private fun ChipToggleRow(
 }
 
 @Composable
-private fun SliderPreferenceRow(
+internal fun SliderPreferenceRow(
     title: String,
     value: Int,
     min: Int,
