@@ -37,6 +37,16 @@ data class DrawerRowStyle(
     /** Vertical gap between adjacent row groups: 8dp at the default spacing. */
     val groupGap: Dp = (rowSpacingDp / 2).dp
 
+    /**
+     * Extra breathing room above a section header, on top of [groupGap]:
+     * 8dp at the default spacing, and 0 when the spacing slider is at 0 (the
+     * user explicitly asked for flush rows everywhere).
+     */
+    val sectionExtraGap: Dp = if (rowSpacingDp == 0) 0.dp else (rowSpacingDp / 2).dp
+
+    /** Section-header (Filters/Tags/Inbox…) title: 18sp at the default 16sp. */
+    val sectionFontSize: TextUnit = (fontSizeSp + 2).sp
+
     /** Secondary (subtitle) text: 11sp at the default 16sp title. */
     val subtitleFontSize: TextUnit = (maxOf(9, fontSizeSp - 5)).sp
 

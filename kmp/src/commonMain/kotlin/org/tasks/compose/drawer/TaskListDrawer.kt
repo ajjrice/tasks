@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.Job
@@ -225,15 +226,28 @@ fun TaskListDrawer(
                     )
                     else -> RoundedCornerShape(0.dp)
                 }
+                val isSection = item is DrawerItem.Header
                 Surface(
                     modifier = Modifier
                         .padding(
                             start = DrawerItemInset,
                             end = DrawerItemInset,
-                            top = if (isFirst && index > 0) rowStyle.groupGap else 0.dp,
+                            top = if (isFirst && index > 0) {
+                                // Section headers get extra breathing room above
+                                // the ordinary group gap.
+                                rowStyle.groupGap + if (isSection) rowStyle.sectionExtraGap else 0.dp
+                            } else {
+                                0.dp
+                            },
                         ),
                     shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    // Section titles sit on a faint primary-tinted "glow" card so
+                    // Filters/Tags/Inbox read as headers rather than plain rows.
+                    color = if (isSection) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
                 ) {
                     when (item) {
                         is DrawerItem.Filter -> FilterItem(
@@ -444,6 +458,7 @@ fun HeaderItem(
         icon = item.header.accountIcon,
         iconLabel = item.header.icon,
         title = item.title,
+        titleFontSize = style.sectionFontSize,
         subtitle = item.header.subtitle?.let { stringResource(it) },
         expanded = expanded,
         onClick = when {
@@ -535,6 +550,7 @@ private fun DrawerRow(
     icon: AccountIcon?,
     iconLabel: String?,
     title: String,
+    titleFontSize: TextUnit = LocalDrawerRowStyle.current.fontSize,
     subtitle: String?,
     expanded: Boolean,
     onClick: (() -> Unit)?,
@@ -576,8 +592,8 @@ private fun DrawerRow(
                         text = title,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = style.fontSize,
-                            lineHeight = style.fontSize,
+                            fontSize = titleFontSize,
+                            lineHeight = titleFontSize,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
