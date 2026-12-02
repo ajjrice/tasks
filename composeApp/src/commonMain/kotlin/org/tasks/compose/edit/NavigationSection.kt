@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -122,10 +122,15 @@ fun NavigationSection(
         }
     }
     val targets = state.targets
+    val rowStyle = LocalEditRowStyle.current
     TaskEditCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = rowStyle.rowSpacing),
+        ) {
             TaskEditSectionLabel(stringResource(Res.string.EPr_edit_section_navigation))
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(rowStyle.innerCardSpacing))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -167,10 +172,11 @@ private fun ArrowButton(
     onClick: () -> Unit,
 ) {
     IconButton(enabled = enabled, onClick = onClick) {
+        // Default tint (LocalContentColor): IconButton publishes the disabled
+        // content alpha, so a greyed direction dims its arrow automatically.
         SymbolIcon(
             name = icon,
             contentDescription = description,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(24.dp),
         )
     }

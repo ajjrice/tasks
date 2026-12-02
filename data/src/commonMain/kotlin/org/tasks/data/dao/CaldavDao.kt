@@ -536,9 +536,9 @@ ORDER BY primary_sort
 
     /**
      * Top-level tasks of one calendar in the manual/CalDAV tree order
-     * (`order` column, creation fallback). Completed included, deleted
-     * excluded. Edit-pane navigation up/down for top-level tasks
-     * (SPEC-edit-pane-navigation.md, D2 ruling).
+     * (`order` column, creation fallback). Completed and deleted excluded
+     * (matching getOrderedChildIds). Edit-pane navigation up/down for
+     * top-level tasks (SPEC-edit-pane-navigation.md, D2 ruling).
      */
     @Query("""
 SELECT cd_task FROM caldav_tasks
@@ -547,6 +547,7 @@ WHERE cd_calendar = :calendar
   AND parent = 0
   AND cd_deleted = 0
   AND deleted = 0
+  AND completed = 0
 ORDER BY $ORDER_BY_MANUAL
     """)
     abstract suspend fun getTopLevelTaskIdsInOrder(calendar: String): List<Long>

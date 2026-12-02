@@ -166,10 +166,12 @@ FROM (
     /**
      * Direct children in the tree order the subtask list shows them (the
      * manual/CalDAV sort - `order` column, creation time as the fallback).
-     * Completed children included; deleted excluded. Edit-pane navigation
-     * (SPEC-edit-pane-navigation.md) walks this list for its up/down arrows.
+     * Completed and deleted excluded: the edit-pane navigation arrows
+     * (SPEC-edit-pane-navigation.md) walk this list for their up/down and
+     * first-child jumps, and checking off a task should move the walk on,
+     * not land on finished rows.
      */
-    @Query("SELECT _id FROM tasks WHERE parent = :parent AND deleted = 0 ORDER BY $ORDER_BY_MANUAL")
+    @Query("SELECT _id FROM tasks WHERE parent = :parent AND deleted = 0 AND completed = 0 ORDER BY $ORDER_BY_MANUAL")
     abstract suspend fun getOrderedChildIds(parent: Long): List<Long>
 
     /** Direct (not transitive) incomplete children; blockers for the `children` project rule. */

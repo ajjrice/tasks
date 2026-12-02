@@ -62,14 +62,14 @@ class TaskDaoNavigationOrderTest {
     }
 
     @Test
-    fun orderedChildrenIncludeCompletedExcludeDeletedAndNested() = runBlocking {
+    fun orderedChildrenExcludeCompletedAndDeletedAndNested() = runBlocking {
         val parent = insertTask()
         val keep = insertTask(parent = parent, order = 1)
-        val done = insertTask(parent = parent, order = 2, completed = true)
+        insertTask(parent = parent, order = 2, completed = true)
         insertTask(parent = parent, order = 3, deleted = true)
         insertTask(parent = keep) // grandchild: direct children only
 
-        assertEquals(listOf(keep, done), taskDao.getOrderedChildIds(parent))
+        assertEquals(listOf(keep), taskDao.getOrderedChildIds(parent))
     }
 
     @Test
@@ -78,6 +78,7 @@ class TaskDaoNavigationOrderTest {
         val a = insertTask(order = 1, calendar = cal)
         val b = insertTask(order = 2, calendar = cal)
         insertTask(parent = a, order = 3, calendar = cal) // not top-level
+        insertTask(order = 4, calendar = cal, completed = true) // completed: skipped
 
         assertEquals(listOf(a, b), caldavDao.getTopLevelTaskIdsInOrder(cal))
     }
