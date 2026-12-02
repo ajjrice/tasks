@@ -15,14 +15,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.koin.android.ext.android.inject
 import org.koin.compose.KoinContext
 import org.koin.compose.koinInject
 import org.tasks.auth.TasksServerEnvironment
+import org.tasks.data.dao.TaskDao
+import org.tasks.notifications.AndroidNotifier
+import org.tasks.service.UpgradeState
 
 class MainActivity : ComponentActivity() {
     private val requestNotifications =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
+    private val taskRequests: TaskRequests by inject()
+    private val taskDao: TaskDao by inject()
+    private val upgradeState: UpgradeState by inject()
+    private val appScope: CoroutineScope by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +71,38 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 )
+            }
+        }
+        handleNotificationTask(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationTask(intent)
+    }
+
+    /**
+     * Notification tap: open the reminded task in the editor. App.kt consumes
+     * TaskRequests.open once its collector is running (after DB upgrade), so
+     * retry until it accepts; a tap that arrives before the app can answer
+     * gets picked up within the retry window, and a tap with no answer at all
+     * simply leaves the app at its previous screen.
+     */
+    private fun handleNotificationTask(intent: Intent?) {
+        val taskId = intent?.getLongExtra(AndroidNotifier.EXTRA_TASK_ID, -1L)?.takeIf { it > 0 }
+            ?: return
+        appScope.launch {
+            upgradeState.awaitReady("Notification deep link")
+            val task = taskDao.fetch(taskId) ?: return@launch
+            val destination = TaskEditDestination(
+                taskId = task.id,
+                remoteId = task.remoteId ?: return@launch,
+            )
+            withTimeoutOrNull(10_000) {
+                while (!taskRequests.open(destination)) {
+                    delay(250)
+                }
             }
         }
     }
