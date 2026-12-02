@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2x2: https://developer.android.com/guide/practices/ui_guidelines/widget_design.html
+     Ported from the legacy provider info: no configure activity yet (W2 adds the
+     settings pane), home_screen only (keyguard category dropped). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:targetCellHeight="2"
+  android:targetCellWidth="2"
+  android:initialLayout="@layout/scrollable_widget"
+  android:minHeight="40dp"
+  android:minResizeHeight="40dp"
+  android:minResizeWidth="110dp"
+  android:minWidth="110dp"
+  android:previewImage="@mipmap/ic_launcher_blue"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen"
+  tools:ignore="UnusedAttribute"/>

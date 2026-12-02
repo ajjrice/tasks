@@ -73,6 +73,9 @@ class TasksApplication : Application() {
             // in full, serially, instead of the last title winning.
             koin.get<org.tasks.notifications.AndroidNotifier>()
                 .kick("application start", org.tasks.notifications.AndroidNotifier.APP_VOICE_BUDGET_MS)
+            // Home-screen widgets follow in-app changes while this process lives
+            // (SPEC-android-widgets.md; changes made from a widget re-render itself).
+            koin.get<org.tasks.widget.WidgetRefreshCoordinator>().start()
         }
     }
 }

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget-only resources ported from the legacy app/ module. Deliberately
+     framework-only (no appcompat / no Compose-Material3 XML parents): the
+     composeApp MainActivity runs on @android:style/Theme.Material.Light. -->
+<resources>
+  <color name="widget_black_87">#de000000</color>
+  <color name="widget_black_60">#99000000</color>
+  <color name="widget_black_12">#1F000000</color>
+  <color name="widget_white_87">#deffffff</color>
+  <color name="widget_white_60">#99ffffff</color>
+  <color name="widget_white_100">#ffffffff</color>
+  <color name="widget_grey_500">#9e9e9e</color>
+  <color name="widget_overdue">#B00020</color>
+  <color name="widget_background_light">#FFFFFFFF</color>
+  <color name="widget_background_dark">#FF303030</color>
+  <color name="widget_ripple">#33888888</color>
+
+  <dimen name="widget_padding">12dp</dimen>
+  <dimen name="widget_keyline_first">16dp</dimen>
+  <dimen name="widget_half_keyline_first">8dp</dimen>
+  <dimen name="widget_header_text_size">14sp</dimen>
+  <dimen name="widget_chip_icon_size">18dp</dimen>
+
+  <string name="widget_view_more_tasks">View more tasks</string>
+  <string name="widget_action_create_new_task">Create new task</string>
+  <string name="widget_settings">Widget settings</string>
+  <string name="widget_app_name">Tasks</string>
+
+  <style name="WidgetTitle">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_centerVertical">true</item>
+    <item name="android:ellipsize">end</item>
+    <item name="android:gravity">start|center_vertical</item>
+    <item name="android:maxLines">2</item>
+    <item name="android:textAlignment">viewStart</item>
+    <item name="android:textSize">18sp</item>
+  </style>
+
+  <style name="WidgetButton">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:layout_centerVertical">true</item>
+    <item name="android:background">@android:color/transparent</item>
+    <item name="android:scaleType">fitCenter</item>
+  </style>
+</resources>

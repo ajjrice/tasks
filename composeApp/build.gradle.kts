@@ -95,6 +95,7 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.core.remoteviews)
             implementation(libs.koin.android)
             implementation(libs.androidx.browser)
         }

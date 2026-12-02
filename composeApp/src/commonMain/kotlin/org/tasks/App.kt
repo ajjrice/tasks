@@ -975,6 +975,18 @@ fun App(
                 }
             }
 
+            // Home-screen widget "add" tap: open the new-task editor prescoped to the
+            // widget's list. MainActivity retries while this collector is (re)building with
+            // the back stack, mirroring the notification deep-link handshake.
+            val widgetRequests = koinInject<WidgetRequests>()
+            LaunchedEffect(widgetRequests) {
+                widgetRequests.newTask
+                    .onEach { encoded ->
+                        navigateToNewTask(filterCodec.decode(encoded))
+                    }
+                    .launchIn(this)
+            }
+
             val onMenuClick: () -> Unit = {
                 if (currentCanExpandSidebar) {
                     // Toggles what is actually on screen, not the stored preference. Where the two

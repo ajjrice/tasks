@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
     private val taskRequests: TaskRequests by inject()
+    private val widgetRequests: WidgetRequests by inject()
     private val taskDao: TaskDao by inject()
     private val upgradeState: UpgradeState by inject()
     private val appScope: CoroutineScope by inject()
@@ -74,12 +75,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleNotificationTask(intent)
+        handleWidgetNewTask(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleNotificationTask(intent)
+        handleWidgetNewTask(intent)
     }
 
     /**
@@ -105,5 +108,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Widget "+" tap: open the editor for a new task in the widget's list.
+     * The extra carries the FilterPreferenceCodec-encoded filter; App.kt
+     * decodes it when its collector is up, so retry until accepted, then drop
+     * the extra so a rotation does not re-open the editor.
+     */
+    private fun handleWidgetNewTask(intent: Intent?) {
+        val encoded = intent?.getStringExtra(EXTRA_WIDGET_NEW_TASK) ?: return
+        intent.removeExtra(EXTRA_WIDGET_NEW_TASK)
+        appScope.launch {
+            upgradeState.awaitReady("Widget new-task request")
+            withTimeoutOrNull(10_000) {
+                while (!widgetRequests.requestNewTask(encoded)) {
+                    delay(250)
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_WIDGET_NEW_TASK = "extra_widget_new_task"
     }
 }
