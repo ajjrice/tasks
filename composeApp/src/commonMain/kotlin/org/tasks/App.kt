@@ -88,7 +88,6 @@ import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -716,7 +715,13 @@ fun App(
             val taskListState = taskListViewModel?.state?.collectAsState()?.value
             val drawerState = drawerViewModel?.let { it.state.collectAsState().value }
                 ?: EmptyDrawerState
-            val materialDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+            // NOT rememberDrawerState: that is rememberSaveable, and DrawerState's
+            // saver persists targetValue - a drawer left open at process death was
+            // replayed open on the next start. The lifecycle save happens before
+            // any ON_STOP snap can run, so persistence itself is the bug: keep the
+            // state composition-only and every fresh start is Closed, by
+            // construction (Alex: drawer must never greet the user on startup).
+            val materialDrawerState = remember { DrawerState(DrawerValue.Closed) }
             val chromeScope = rememberCoroutineScope()
             // Alex: the drawer must never survive a background round-trip - the app
             // reopening (or being opened by a notification deep link) with the drawer
