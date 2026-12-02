@@ -704,7 +704,8 @@
     <string name="ws_dividers">Dividers</string>
     <string name="ws_list_chips">List chips</string>
     <string name="ws_tag_chips">Tag chips</string>
-    <string name="ws_completion_guard">Confirm before completing</string>
+        <string name="ws_completion_guard">Confirm before completing</string>
+    <string name="ws_quick_add_hint">New task</string>
     <string name="ws_completion_guard_summary">First tap shows a confirm chip; a second tap completes the task</string>
     <string name="ws_row_spacing">Row spacing</string>
     <string name="ws_spacing_normal">Normal</string>

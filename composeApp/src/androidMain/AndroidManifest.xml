@@ -86,6 +86,13 @@
             android:label="@string/widget_settings"
             android:launchMode="singleTask"
             android:taskAffinity=".widget" />
+        <activity
+            android:name="org.tasks.widget.WidgetQuickAddActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=".quickadd"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name="org.tasks.notifications.SystemEventReceiver"
             android:exported="true">

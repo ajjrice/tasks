@@ -320,9 +320,13 @@ class TasksWidget : AppWidgetProvider() {
 
         private fun getNewTaskIntent(context: Context, filter: Filter, widgetId: Int): PendingIntent {
             val encoded = runBlocking { get().get<FilterPreferenceCodec>().encode(filter) }
-            val intent = Intent(context, MainActivity::class.java)
+            // Quick-add: a focused text field floats over the launcher instead of
+            // opening the app (WidgetQuickAddActivity). The encoded filter still
+            // rides along so the new task lands in this widget's list.
+            val intent = Intent(context, WidgetQuickAddActivity::class.java)
+                .putExtra(WidgetQuickAddActivity.EXTRA_WIDGET, widgetId)
                 .putExtra(MainActivity.EXTRA_WIDGET_NEW_TASK, encoded.orEmpty())
-            intent.flags = FLAGS
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             intent.action = "new_task"
             return PendingIntent.getActivity(
                 context,
