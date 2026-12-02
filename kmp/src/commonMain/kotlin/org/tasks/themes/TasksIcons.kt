@@ -39,6 +39,7 @@ object TasksIcons {
     const val ARROW_BACK = "arrow_back"
     const val ARROW_DOWNWARD = "arrow_downward"
     const val ARROW_DROP_DOWN = "arrow_drop_down"
+    const val ARROW_FORWARD = "arrow_forward"
     const val ARROW_UPWARD = "arrow_upward"
     const val ATTACHMENT = "attachment"
     const val AUTORENEW = "autorenew"

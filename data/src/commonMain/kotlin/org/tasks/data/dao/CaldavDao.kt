@@ -534,6 +534,23 @@ ORDER BY primary_sort
     @Query("UPDATE caldav_lists SET cdl_order = $NO_ORDER")
     abstract suspend fun resetOrders()
 
+    /**
+     * Top-level tasks of one calendar in the manual/CalDAV tree order
+     * (`order` column, creation fallback). Completed included, deleted
+     * excluded. Edit-pane navigation up/down for top-level tasks
+     * (SPEC-edit-pane-navigation.md, D2 ruling).
+     */
+    @Query("""
+SELECT cd_task FROM caldav_tasks
+         INNER JOIN tasks ON _id = cd_task
+WHERE cd_calendar = :calendar
+  AND parent = 0
+  AND cd_deleted = 0
+  AND deleted = 0
+ORDER BY $ORDER_BY_MANUAL
+    """)
+    abstract suspend fun getTopLevelTaskIdsInOrder(calendar: String): List<Long>
+
     @Query("UPDATE caldav_lists SET cdl_order = :order WHERE cdl_id = :id")
     abstract suspend fun setOrder(id: Long, order: Int)
 

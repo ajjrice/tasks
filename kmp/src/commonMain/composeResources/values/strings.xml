@@ -221,6 +221,11 @@
     <string name="EPr_edit_section_tags">Tags</string>
     <string name="EPr_edit_section_priority">Priority</string>
     <string name="EPr_edit_section_description">Description</string>
+    <string name="EPr_edit_section_navigation">Navigation</string>
+    <string name="nav_previous_subtask">Previous subtask</string>
+    <string name="nav_next_subtask">Next subtask</string>
+    <string name="nav_parent_task">Parent task</string>
+    <string name="nav_first_subtask">First subtask</string>
     <string name="escape_key_saves_task">Escape key saves task</string>
     <string name="escape_key_saves_task_summary">What pressing Escape does when the editor is open: on, save the task; off, discard unsaved changes, asking for confirmation first. The back arrow always saves.</string>
     <string name="date_and_time">Date and time</string>

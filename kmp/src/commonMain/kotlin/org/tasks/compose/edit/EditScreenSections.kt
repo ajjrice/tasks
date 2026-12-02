@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.StringResource
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.EPr_edit_section_description
+import tasks.kmp.generated.resources.EPr_edit_section_navigation
 import tasks.kmp.generated.resources.EPr_edit_section_priority
 import tasks.kmp.generated.resources.EPr_edit_section_repeat
 import tasks.kmp.generated.resources.EPr_edit_section_reminders
@@ -34,6 +35,7 @@ enum class EditScreenSection(
     PRIORITY(Res.string.EPr_edit_section_priority),
     DESCRIPTION(Res.string.EPr_edit_section_description),
     SUBTASKS(Res.string.subtasks),
+    NAVIGATION(Res.string.EPr_edit_section_navigation),
 }
 
 /**
