@@ -86,6 +86,9 @@ import org.tasks.notifications.CancelReason
 import org.tasks.notifications.Notifier
 import org.tasks.preferences.AppPreferences
 import org.tasks.preferences.DEFAULT_ALARMS_JSON
+import org.tasks.preferences.TtsSubstitution
+import org.tasks.preferences.decodeTtsSubstitutions
+import org.tasks.preferences.encodeTtsSubstitutions
 import org.tasks.preferences.DataStoreQueryPreferences
 import org.tasks.preferences.DatePickerPreferences
 import org.tasks.preferences.DrawerSettings
@@ -347,6 +350,8 @@ val coreModule: Module = module {
                 tasksPreferences.set(TasksPreferences.bundleNotifications, value)
             override suspend fun setVoiceReminders(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.voiceReminders, value)
+            override suspend fun setTtsSubstitutions(value: List<TtsSubstitution>) =
+                tasksPreferences.set(TasksPreferences.ttsSubstitutions, encodeTtsSubstitutions(value))
             override suspend fun setSwipeToSnoozeEnabled(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.swipeToSnoozeEnabled, value)
             override suspend fun setSwipeToSnoozeMinutes(value: Int) =
@@ -922,6 +927,9 @@ internal fun PreferencesSnapshot.notificationSettings() = NotificationSettings(
         notificationDefaults.bundleNotifications
     ),
     voiceReminders = get(TasksPreferences.voiceReminders, notificationDefaults.voiceReminders),
+    // Unset -> "" -> decode falls back to DEFAULT_TTS_SUBSTITUTIONS; "[]" means
+    // the user deliberately cleared the list.
+    ttsSubstitutions = decodeTtsSubstitutions(get(TasksPreferences.ttsSubstitutions, "")),
     swipeToSnoozeEnabled = get(
         TasksPreferences.swipeToSnoozeEnabled,
         notificationDefaults.swipeToSnoozeEnabled

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.tasks.kmp.formatTime
+import org.tasks.preferences.TtsSubstitution
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.withMillisOfDay
 import tasks.kmp.generated.resources.Res
@@ -61,6 +62,14 @@ import tasks.kmp.generated.resources.swipe_to_snooze_time_30_minutes
 import tasks.kmp.generated.resources.swipe_to_snooze_time_description
 import tasks.kmp.generated.resources.swipe_to_snooze_time_immediately
 import tasks.kmp.generated.resources.swipe_to_snooze_title
+import tasks.kmp.generated.resources.save
+import tasks.kmp.generated.resources.cancel
+import tasks.kmp.generated.resources.tts_add_substitution
+import tasks.kmp.generated.resources.tts_substitution_spoken
+import tasks.kmp.generated.resources.tts_substitution_written
+import tasks.kmp.generated.resources.tts_substitutions
+import tasks.kmp.generated.resources.tts_substitutions_count
+import tasks.kmp.generated.resources.tts_substitutions_summary
 import tasks.kmp.generated.resources.troubleshooting
 import tasks.kmp.generated.resources.wearable_notifications
 import tasks.kmp.generated.resources.wearable_notifications_summary
@@ -91,6 +100,8 @@ fun NotificationsScreen(
     showOngoingNotifications: Boolean,
     showBundleNotifications: Boolean,
     showVoiceReminders: Boolean,
+    showTtsSubstitutions: Boolean,
+    ttsSubstitutions: List<TtsSubstitution>,
     showSystemNotificationSettings: Boolean,
     moreSettingsSummary: String?,
     showSwipeToSnooze: Boolean,
@@ -114,6 +125,7 @@ fun NotificationsScreen(
     onWearable: (Boolean) -> Unit,
     onBundle: (Boolean) -> Unit,
     onVoice: (Boolean) -> Unit,
+    onTtsSubstitutions: () -> Unit,
     onMoreSettings: () -> Unit,
     onSwipeToSnooze: (Boolean) -> Unit,
     onSnoozeTime: () -> Unit,
@@ -174,6 +186,7 @@ fun NotificationsScreen(
                 NotificationRow.WEARABLE.takeIf { showOngoingNotifications },
                 NotificationRow.BUNDLE.takeIf { showBundleNotifications },
                 NotificationRow.VOICE.takeIf { showVoiceReminders },
+                NotificationRow.TTS_SUBSTITUTIONS.takeIf { showTtsSubstitutions },
             )
         ) { row ->
             when (row) {
@@ -216,6 +229,16 @@ fun NotificationsScreen(
                         summary = stringResource(Res.string.EPr_voiceRemindersEnabled_desc_enabled),
                         checked = voiceEnabled,
                         onCheckedChange = onVoice,
+                    )
+                NotificationRow.TTS_SUBSTITUTIONS ->
+                    PreferenceRow(
+                        title = stringResource(Res.string.tts_substitutions),
+                        summary = if (ttsSubstitutions.isEmpty()) {
+                            stringResource(Res.string.tts_substitutions_summary)
+                        } else {
+                            stringResource(Res.string.tts_substitutions_count, ttsSubstitutions.size)
+                        },
+                        onClick = onTtsSubstitutions,
                     )
             }
         }
@@ -340,6 +363,7 @@ private enum class NotificationRow {
     WEARABLE,
     BUNDLE,
     VOICE,
+    TTS_SUBSTITUTIONS,
 }
 
 @Composable

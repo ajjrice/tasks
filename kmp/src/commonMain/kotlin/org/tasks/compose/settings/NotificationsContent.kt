@@ -52,6 +52,8 @@ fun NotificationsContent(
         showOngoingNotifications = viewModel.showOngoingNotifications,
         showBundleNotifications = viewModel.showBundleNotifications,
         showVoiceReminders = viewModel.showVoiceReminders,
+        showTtsSubstitutions = viewModel.showVoiceReminders,
+        ttsSubstitutions = settings.ttsSubstitutions,
         showSystemNotificationSettings = viewModel.showSystemNotificationSettings,
         moreSettingsSummary = moreSettingsSummary,
         showSwipeToSnooze = viewModel.showSwipeToSnooze,
@@ -75,6 +77,7 @@ fun NotificationsContent(
         onWearable = { viewModel.updateWearable(it) },
         onBundle = { viewModel.updateBundle(it) },
         onVoice = { viewModel.updateVoice(it) },
+        onTtsSubstitutions = { viewModel.openTtsSubstitutionsDialog() },
         onMoreSettings = { onMoreSettings?.invoke() },
         onSwipeToSnooze = { viewModel.updateSwipeToSnooze(it) },
         onSnoozeTime = { viewModel.openSnoozeDialog() },
@@ -85,6 +88,14 @@ fun NotificationsContent(
         onQuietEnd = { viewModel.openTimePicker(TimePickerTarget.QUIET_HOURS_END) },
         bottomInsets = bottomInsets,
     )
+
+    if (viewModel.showTtsSubstitutionsDialog) {
+        TtsSubstitutionsDialog(
+            initial = settings.ttsSubstitutions,
+            onSave = { viewModel.updateTtsSubstitutions(it) },
+            onDismiss = { viewModel.dismissTtsSubstitutionsDialog() },
+        )
+    }
 
     if (viewModel.showSnoozeDialog) {
         SnoozeTimeDialog(

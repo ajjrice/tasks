@@ -690,6 +690,12 @@
     <string name="bundle_notifications_summary">Combine multiple notifications into one</string>
     <string name="EPr_voiceRemindersEnabled_title">Voice reminders</string>
     <string name="EPr_voiceRemindersEnabled_desc_enabled">Tasks will speak task names during task reminders</string>
+    <string name="tts_substitutions">Spoken text substitutions</string>
+    <string name="tts_substitutions_summary">Text replaced before a reminder is read aloud (speech engines expand patterns like "A/")</string>
+    <string name="tts_substitutions_count">%1$d active</string>
+    <string name="tts_substitution_written">Written</string>
+    <string name="tts_substitution_spoken">Spoken as</string>
+    <string name="tts_add_substitution">Add substitution</string>
     <string name="more_settings">More settings</string>
     <string name="more_notification_settings_summary">Ringtone, vibrations, and more</string>
     <string name="default_reminder">All day tasks</string>

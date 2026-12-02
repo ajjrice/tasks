@@ -216,6 +216,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val wearableNotifications = booleanPreferencesKey("wearable_notifications")
         val bundleNotifications = booleanPreferencesKey("bundle_notifications")
         val voiceReminders = booleanPreferencesKey("voice_reminders")
+        val ttsSubstitutions = stringPreferencesKey("tts_substitutions")
         val swipeToSnoozeEnabled = booleanPreferencesKey("swipe_to_snooze_enabled")
         val swipeToSnoozeMinutes = intPreferencesKey("swipe_to_snooze_minutes")
         val notificationsEnabled = booleanPreferencesKey("notifications_enabled")

@@ -20,6 +20,8 @@ import org.tasks.data.dao.NotificationDao
 import org.tasks.data.dao.TaskDao
 import org.tasks.data.entity.Notification
 import org.tasks.preferences.TasksPreferences
+import org.tasks.preferences.applyTtsSubstitutions
+import org.tasks.preferences.decodeTtsSubstitutions
 import org.tasks.service.UpgradeState
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 
@@ -195,11 +197,17 @@ class AndroidNotifier(
                 !voiceOutputAssistant.notificationsMuted()
         ) {
             // Legacy parity (Notifier.triggerNotifications): read the titles aloud
-            // on the notification stream. Fire-and-forget onto the serialising
-            // voice queue — kick()/awaitIdle decides how long the caller stays
-            // alive to hear them. The legacy call-state gate is omitted
-            // intentionally (would need READ_PHONE_STATE).
-            voiceOutputAssistant.enqueue(spokenTitles)
+            // on the notification stream, after user-defined substitutions (speech
+            // engines expand "A/" to "area"; the substitutions list mutes that).
+            // Fire-and-forget onto the serialising voice queue — kick()/awaitIdle
+            // decides how long the caller stays alive to hear them. The legacy
+            // call-state gate is omitted intentionally (READ_PHONE_STATE avoidance).
+            val substitutions = decodeTtsSubstitutions(
+                tasksPreferences.get(TasksPreferences.ttsSubstitutions, ""),
+            )
+            voiceOutputAssistant.enqueue(
+                spokenTitles.map { applyTtsSubstitutions(it, substitutions) },
+            )
         }
         return handled
     }

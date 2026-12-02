@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.tasks.PlatformConfiguration
 import org.tasks.preferences.AppPreferences
 import org.tasks.preferences.NotificationSettings
+import org.tasks.preferences.TtsSubstitution
 import org.tasks.preferences.isCurrentlyQuietHours
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.plusDays
@@ -158,6 +159,23 @@ open class NotificationsViewModel(
     open fun updateVoice(enabled: Boolean) {
         settings = settings.copy(voiceReminders = enabled)
         persist { appPreferences.setVoiceReminders(enabled) }
+    }
+
+    var showTtsSubstitutionsDialog by mutableStateOf(false)
+        private set
+
+    fun openTtsSubstitutionsDialog() {
+        showTtsSubstitutionsDialog = true
+    }
+
+    fun dismissTtsSubstitutionsDialog() {
+        showTtsSubstitutionsDialog = false
+    }
+
+    fun updateTtsSubstitutions(substitutions: List<TtsSubstitution>) {
+        settings = settings.copy(ttsSubstitutions = substitutions)
+        showTtsSubstitutionsDialog = false
+        persist { appPreferences.setTtsSubstitutions(substitutions) }
     }
 
     fun updateSwipeToSnooze(enabled: Boolean) {

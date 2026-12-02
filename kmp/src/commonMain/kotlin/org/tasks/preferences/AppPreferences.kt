@@ -63,6 +63,7 @@ data class NotificationSettings(
     val wearableNotifications: Boolean = true,
     val bundleNotifications: Boolean = true,
     val voiceReminders: Boolean = false,
+    val ttsSubstitutions: List<TtsSubstitution> = DEFAULT_TTS_SUBSTITUTIONS,
     val swipeToSnoozeEnabled: Boolean = false,
     val swipeToSnoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val defaultRemindersEnabled: Boolean = true,
@@ -204,6 +205,13 @@ interface AppPreferences {
     suspend fun setWearableNotifications(value: Boolean)
     suspend fun setBundleNotifications(value: Boolean)
     suspend fun setVoiceReminders(value: Boolean)
+
+    /**
+     * Persist the voice-reminder substitution list. Default no-op: only the
+     * composeApp runtime speaks reminders via TextToSpeech, so platform shells
+     * without a voice pipeline may ignore writes.
+     */
+    suspend fun setTtsSubstitutions(value: List<TtsSubstitution>) = Unit
     suspend fun setSwipeToSnoozeEnabled(value: Boolean)
     suspend fun setSwipeToSnoozeMinutes(value: Int)
     suspend fun setDefaultRemindersEnabled(value: Boolean)
