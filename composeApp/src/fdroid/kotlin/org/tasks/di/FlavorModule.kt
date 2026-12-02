@@ -34,6 +34,7 @@ val flavorModule = module {
             supportsNotifications = true,
             showNotificationsEnabledSwitch = true,
             supportsOngoingNotifications = true,
+            supportsVoiceReminders = true,
             supportsNotificationTroubleshooting = true,
             supportsSystemNotificationSettings = true,
         )

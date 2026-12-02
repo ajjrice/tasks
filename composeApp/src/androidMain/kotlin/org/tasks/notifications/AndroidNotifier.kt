@@ -45,6 +45,7 @@ class AndroidNotifier(
     private val notificationDao: NotificationDao,
     private val taskDao: TaskDao,
     private val tasksPreferences: TasksPreferences,
+    private val voiceOutputAssistant: VoiceOutputAssistant,
 ) : Notifier {
 
     private val notificationManager: NotificationManager =
@@ -134,6 +135,7 @@ class AndroidNotifier(
     private suspend fun present(due: List<Notification>): Collection<Long> {
         val manager = NotificationManagerCompat.from(context)
         val handled = mutableListOf<Long>()
+        val spokenTitles = mutableListOf<String>()
         if (due.isEmpty()) {
             return handled
         }
@@ -173,10 +175,21 @@ class AndroidNotifier(
             try {
                 manager.notify(entry.taskId.toInt(), builder.build())
                 handled += entry.taskId
+                spokenTitles += title.orEmpty()
             } catch (e: SecurityException) {
                 // POST_NOTIFICATIONS revoked: keep the queue, drop the presentation.
                 Logger.w(tag = TAG) { "Notification permission revoked; not presenting ${entry.taskId}" }
             }
+        }
+        if (spokenTitles.isNotEmpty() &&
+                tasksPreferences.get(TasksPreferences.voiceReminders, false) &&
+                !voiceOutputAssistant.notificationsMuted()
+        ) {
+            // Legacy parity (Notifier.triggerNotifications): read the titles aloud
+            // on the notification stream. Bounded so a boot-receiver goAsync window
+            // can't be blown by a long overdue burst; the call-state gate from the
+            // legacy app is omitted intentionally (would need READ_PHONE_STATE).
+            voiceOutputAssistant.speakBlocking(spokenTitles, timeoutMillis = 8_000)
         }
         return handled
     }

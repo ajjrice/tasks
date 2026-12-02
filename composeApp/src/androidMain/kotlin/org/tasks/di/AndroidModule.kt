@@ -41,6 +41,7 @@ import org.tasks.data.db.Database
 import org.tasks.data.db.setBundledDriver
 import org.tasks.kmp.createDataStore
 import org.tasks.notifications.AndroidNotifier
+import org.tasks.notifications.VoiceOutputAssistant
 import org.tasks.notifications.Notifier
 import org.tasks.preferences.TasksPreferences
 import org.tasks.security.AndroidKeyStoreEncryption
@@ -63,8 +64,10 @@ actual fun platformModule(): Module = module {
             notificationDao = get(),
             taskDao = get(),
             tasksPreferences = get(),
+            voiceOutputAssistant = get(),
         )
     }
+    single { VoiceOutputAssistant(androidContext()) }
     single<Notifier> { get<AndroidNotifier>() }
     factory<TaskCleanup> { object : TaskCleanup {} }
     factory<Reporting> {
