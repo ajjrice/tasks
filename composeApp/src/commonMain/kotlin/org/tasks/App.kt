@@ -724,12 +724,22 @@ fun App(
             val chromeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
             DisposableEffect(chromeLifecycle) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP
-                            && materialDrawerState.isOpen) {
-                        chromeScope.launch {
-                            if (reduceAnimations) materialDrawerState.snapTo(DrawerValue.Closed)
-                            else materialDrawerState.animateTo(DrawerValue.Closed, tween(80))
-                        }
+                    when (event) {
+                        // Snap, never animate: while stopped there are no frames,
+                        // so an animateTo suspends forever and the open value gets
+                        // captured into saved-instance-state (rememberDrawerState is
+                        // saveable) — process death then restores the drawer OPEN.
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP ->
+                            if (materialDrawerState.isOpen) {
+                                chromeScope.launch { materialDrawerState.snapTo(DrawerValue.Closed) }
+                            }
+                        // Catch-all: a restored (saved-state) or raced-open drawer
+                        // must never greet the user on entry.
+                        androidx.lifecycle.Lifecycle.Event.ON_START ->
+                            if (materialDrawerState.isOpen) {
+                                chromeScope.launch { materialDrawerState.snapTo(DrawerValue.Closed) }
+                            }
+                        else -> Unit
                     }
                 }
                 chromeLifecycle.lifecycle.addObserver(observer)
