@@ -178,6 +178,46 @@ open class NotificationsViewModel(
         persist { appPreferences.setTtsSubstitutions(substitutions) }
     }
 
+    enum class OrderingDialog {
+        ORDER,
+        GROUPING,
+        GROUP_ORDER,
+    }
+
+    var orderingDialogTarget by mutableStateOf<OrderingDialog?>(null)
+        private set
+
+    fun openOrderingDialog(target: OrderingDialog) {
+        orderingDialogTarget = target
+    }
+
+    fun dismissOrderingDialog() {
+        orderingDialogTarget = null
+    }
+
+    fun updateNotificationOrder(value: Int) {
+        settings = settings.copy(notificationOrder = value)
+        orderingDialogTarget = null
+        persist { appPreferences.setNotificationOrder(value) }
+    }
+
+    fun updateNotificationGrouping(value: Int) {
+        settings = settings.copy(notificationGrouping = value)
+        orderingDialogTarget = null
+        persist { appPreferences.setNotificationGrouping(value) }
+    }
+
+    fun updateNotificationGroupOrder(value: Int) {
+        settings = settings.copy(notificationGroupOrder = value)
+        orderingDialogTarget = null
+        persist { appPreferences.setNotificationGroupOrder(value) }
+    }
+
+    fun updateNotificationSnoozeUrgency(enabled: Boolean) {
+        settings = settings.copy(notificationSnoozeUrgency = enabled)
+        persist { appPreferences.setNotificationSnoozeUrgency(enabled) }
+    }
+
     fun updateSwipeToSnooze(enabled: Boolean) {
         settings = settings.copy(swipeToSnoozeEnabled = enabled)
         persist { appPreferences.setSwipeToSnoozeEnabled(enabled) }

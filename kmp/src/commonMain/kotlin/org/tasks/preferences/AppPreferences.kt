@@ -11,6 +11,9 @@ import org.tasks.kmp.org.tasks.themes.ColorProvider
 import org.tasks.themes.BaseTheme
 import org.tasks.data.entity.Alarm
 import org.tasks.data.entity.Task
+import org.tasks.notifications.NotificationGroupOrder
+import org.tasks.notifications.NotificationGrouping
+import org.tasks.notifications.NotificationOrder
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.time.plusDays
 import org.tasks.time.withMillisOfDay
@@ -64,6 +67,10 @@ data class NotificationSettings(
     val bundleNotifications: Boolean = true,
     val voiceReminders: Boolean = false,
     val ttsSubstitutions: List<TtsSubstitution> = DEFAULT_TTS_SUBSTITUTIONS,
+    val notificationOrder: Int = NotificationOrder.OVERDUE_FIRST,
+    val notificationGrouping: Int = NotificationGrouping.DRILL_DOWN,
+    val notificationGroupOrder: Int = NotificationGroupOrder.MOST_URGENT_MEMBER,
+    val notificationSnoozeUrgency: Boolean = true,
     val swipeToSnoozeEnabled: Boolean = false,
     val swipeToSnoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val defaultRemindersEnabled: Boolean = true,
@@ -212,6 +219,13 @@ interface AppPreferences {
      * without a voice pipeline may ignore writes.
      */
     suspend fun setTtsSubstitutions(value: List<TtsSubstitution>) = Unit
+
+    /** Due-burst ordering (SPEC-voice-ordering.md); drive both shade stack and voice queue. */
+    suspend fun setNotificationOrder(value: Int) = Unit
+    suspend fun setNotificationGrouping(value: Int) = Unit
+    suspend fun setNotificationGroupOrder(value: Int) = Unit
+    suspend fun setNotificationSnoozeUrgency(value: Boolean) = Unit
+
     suspend fun setSwipeToSnoozeEnabled(value: Boolean)
     suspend fun setSwipeToSnoozeMinutes(value: Int)
     suspend fun setDefaultRemindersEnabled(value: Boolean)

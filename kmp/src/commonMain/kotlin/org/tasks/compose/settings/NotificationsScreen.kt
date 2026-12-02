@@ -44,8 +44,23 @@ import tasks.kmp.generated.resources.more_settings
 import tasks.kmp.generated.resources.notification_disable_battery_optimizations_description
 import tasks.kmp.generated.resources.notification_troubleshooting_summary
 import tasks.kmp.generated.resources.notifications
+import tasks.kmp.generated.resources.notification_ordering_section
+import tasks.kmp.generated.resources.notification_grouping_drill
+import tasks.kmp.generated.resources.notification_grouping_off
+import tasks.kmp.generated.resources.notification_grouping_title
+import tasks.kmp.generated.resources.notification_group_order_root
+import tasks.kmp.generated.resources.notification_group_order_title
+import tasks.kmp.generated.resources.notification_group_order_urgent
+import tasks.kmp.generated.resources.notification_order_overdue
+import tasks.kmp.generated.resources.notification_order_priority
+import tasks.kmp.generated.resources.notification_order_title
+import tasks.kmp.generated.resources.notification_snooze_urgency_summary
+import tasks.kmp.generated.resources.notification_snooze_urgency_title
 import tasks.kmp.generated.resources.persistent_notifications
 import tasks.kmp.generated.resources.persistent_notifications_description
+import org.tasks.notifications.NotificationGroupOrder
+import org.tasks.notifications.NotificationGrouping
+import org.tasks.notifications.NotificationOrder
 import tasks.kmp.generated.resources.quiet_hours
 import tasks.kmp.generated.resources.quiet_hours_in_effect
 import tasks.kmp.generated.resources.quiet_hours_summary
@@ -117,6 +132,10 @@ fun NotificationsScreen(
     quietHoursEnabled: Boolean,
     quietHoursStart: Int,
     quietHoursEnd: Int,
+    notificationOrder: Int,
+    notificationGrouping: Int,
+    notificationGroupOrder: Int,
+    notificationSnoozeUrgency: Boolean,
     onTroubleshooting: () -> Unit,
     onBatteryOptimization: () -> Unit,
     onNotificationsEnabled: (Boolean) -> Unit,
@@ -134,6 +153,10 @@ fun NotificationsScreen(
     onQuietHours: (Boolean) -> Unit,
     onQuietStart: () -> Unit,
     onQuietEnd: () -> Unit,
+    onNotificationOrder: () -> Unit,
+    onNotificationGrouping: () -> Unit,
+    onNotificationGroupOrder: () -> Unit,
+    onNotificationSnoozeUrgency: (Boolean) -> Unit,
     bottomInsets: @Composable () -> Unit = {},
 ) {
     Column(
@@ -313,6 +336,60 @@ fun NotificationsScreen(
         }
 
         SectionHeader(
+            stringResource(Res.string.notification_ordering_section),
+            modifier = Modifier.padding(horizontal = SettingsContentPadding),
+        )
+        CardGroup(
+            listOf(
+                OrderingRow.ORDER,
+                OrderingRow.GROUPING,
+                OrderingRow.GROUP_ORDER,
+                OrderingRow.SNOOZE,
+            )
+        ) { row ->
+            when (row) {
+                OrderingRow.ORDER ->
+                    PreferenceRow(
+                        title = stringResource(Res.string.notification_order_title),
+                        summary = if (notificationOrder == NotificationOrder.PRIORITY_FIRST) {
+                            stringResource(Res.string.notification_order_priority)
+                        } else {
+                            stringResource(Res.string.notification_order_overdue)
+                        },
+                        onClick = onNotificationOrder,
+                    )
+                OrderingRow.GROUPING ->
+                    PreferenceRow(
+                        title = stringResource(Res.string.notification_grouping_title),
+                        summary = if (notificationGrouping == NotificationGrouping.DRILL_DOWN) {
+                            stringResource(Res.string.notification_grouping_drill)
+                        } else {
+                            stringResource(Res.string.notification_grouping_off)
+                        },
+                        onClick = onNotificationGrouping,
+                    )
+                OrderingRow.GROUP_ORDER ->
+                    PreferenceRow(
+                        title = stringResource(Res.string.notification_group_order_title),
+                        summary = if (notificationGroupOrder == NotificationGroupOrder.GROUP_ROOT) {
+                            stringResource(Res.string.notification_group_order_root)
+                        } else {
+                            stringResource(Res.string.notification_group_order_urgent)
+                        },
+                        enabled = notificationGrouping == NotificationGrouping.DRILL_DOWN,
+                        onClick = onNotificationGroupOrder,
+                    )
+                OrderingRow.SNOOZE ->
+                    SwitchPreferenceRow(
+                        title = stringResource(Res.string.notification_snooze_urgency_title),
+                        summary = stringResource(Res.string.notification_snooze_urgency_summary),
+                        checked = notificationSnoozeUrgency,
+                        onCheckedChange = onNotificationSnoozeUrgency,
+                    )
+            }
+        }
+
+        SectionHeader(
             stringResource(Res.string.quiet_hours),
             modifier = Modifier.padding(horizontal = SettingsContentPadding),
         )
@@ -366,6 +443,13 @@ private enum class NotificationRow {
     TTS_SUBSTITUTIONS,
 }
 
+private enum class OrderingRow {
+    ORDER,
+    GROUPING,
+    GROUP_ORDER,
+    SNOOZE,
+}
+
 @Composable
 private fun <T : Any> CardGroup(rows: List<T>, row: @Composable (T) -> Unit) {
     if (rows.isEmpty()) return
@@ -382,6 +466,48 @@ private fun <T : Any> CardGroup(rows: List<T>, row: @Composable (T) -> Unit) {
         }
     }
     Spacer(modifier = Modifier.height(SettingsContentPadding))
+}
+
+@Composable
+fun OrderingOptionsDialog(
+    title: String,
+    options: List<Pair<Int, StringResource>>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = value == selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(value) },
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = value == selected,
+                            onClick = null,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(label),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable

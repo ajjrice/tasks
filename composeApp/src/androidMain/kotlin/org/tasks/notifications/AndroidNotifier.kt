@@ -18,7 +18,9 @@ import kotlinx.coroutines.withContext
 import org.tasks.MainActivity
 import org.tasks.data.dao.NotificationDao
 import org.tasks.data.dao.TaskDao
+import org.tasks.data.entity.Alarm
 import org.tasks.data.entity.Notification
+import org.tasks.data.entity.Task
 import org.tasks.preferences.TasksPreferences
 import org.tasks.preferences.applyTtsSubstitutions
 import org.tasks.preferences.decodeTtsSubstitutions
@@ -142,7 +144,16 @@ class AndroidNotifier(
         scheduleAlarm(next)
     }
 
-    /** Queue rows + post OS notifications for the due batch; returns handled task ids. */
+    /**
+     * Queue rows + post OS notifications for the due batch; returns handled task ids.
+     *
+     * Both the shade stack and the voice queue follow the configured ordering
+     * (SPEC-voice-ordering.md): NotificationOrdering sorts the burst — overdue or
+     * priority axis, optional drill-down blocks by top-level ancestor, snooze
+     * urgency — and posting order is presentation order. Blocks whose context root
+     * is not itself due contribute a voice-only header utterance (never a
+     * notification row).
+     */
     private suspend fun present(due: List<Notification>): Collection<Long> {
         val manager = NotificationManagerCompat.from(context)
         val handled = mutableListOf<Long>()
@@ -151,14 +162,40 @@ class AndroidNotifier(
             return handled
         }
         notificationDao.insertAll(due)
+        val dueByTask = LinkedHashMap<Long, Pair<Notification, Task>>()
         due.forEach { entry ->
             val task = taskDao.fetch(entry.taskId)
             if (task == null || task.isCompleted || task.isDeleted) {
                 notificationDao.delete(entry.taskId)
-                return@forEach
+            } else {
+                dueByTask[entry.taskId] = entry to task
             }
+        }
+        val orderingPrefs = OrderingPreferences(
+            order = tasksPreferences.get(TasksPreferences.notificationOrder, NotificationOrder.OVERDUE_FIRST),
+            grouping = tasksPreferences.get(TasksPreferences.notificationGrouping, NotificationGrouping.DRILL_DOWN),
+            groupOrder = tasksPreferences.get(TasksPreferences.notificationGroupOrder, NotificationGroupOrder.MOST_URGENT_MEMBER),
+            snoozeUrgency = tasksPreferences.get(TasksPreferences.notificationSnoozeUrgency, true),
+        )
+        val orderingEntries = dueByTask.values.map { (entry, task) ->
+            val root = task.treeRoot()
+            OrderingEntry(
+                taskId = task.id,
+                rootId = root.rootId,
+                depth = root.depth,
+                rootTitle = root.title,
+                priority = task.priority,
+                dueDate = task.dueDate,
+                snoozed = entry.type == Alarm.TYPE_SNOOZE,
+                alarmTime = entry.timestamp,
+            )
+        }
+        val ordered = NotificationOrdering(orderingPrefs).order(orderingEntries)
+        val persistent = tasksPreferences.get(TasksPreferences.persistentNotifications, true)
+        ordered.forEach { slot ->
+            val pair = dueByTask[slot.taskId] ?: return@forEach
+            val (entry, task) = pair
             val title = task.title
-            val persistent = tasksPreferences.get(TasksPreferences.persistentNotifications, true)
             val contentIntent = PendingIntent.getActivity(
                 context,
                 entry.taskId.toInt(),
@@ -186,6 +223,7 @@ class AndroidNotifier(
             try {
                 manager.notify(entry.taskId.toInt(), builder.build())
                 handled += entry.taskId
+                slot.header?.takeIf { it.isNotBlank() }?.let { spokenTitles += it }
                 spokenTitles += title.orEmpty()
             } catch (e: SecurityException) {
                 // POST_NOTIFICATIONS revoked: keep the queue, drop the presentation.
@@ -211,6 +249,32 @@ class AndroidNotifier(
         }
         return handled
     }
+
+    /**
+     * Walk the parent chain to the top-level ancestor: block key, tree depth, and
+     * the root's title (used as the voice header only when the root is not itself
+     * due — a project usually has no alarm of its own). Deleted ancestors collapse
+     * to the highest reachable one; the visited set makes corrupt cycles terminate.
+     */
+    private suspend fun Task.treeRoot(): TreeRoot {
+        if (parent == 0L) return TreeRoot(id, 0, null)
+        var current = this
+        var depth = 0
+        val visited = hashSetOf(id)
+        while (current.parent != 0L) {
+            val parentTask = taskDao.fetch(current.parent) ?: break
+            if (!visited.add(parentTask.id)) break
+            depth++
+            current = parentTask
+        }
+        return if (current.id == id) {
+            TreeRoot(id, 0, null)
+        } else {
+            TreeRoot(current.id, depth, current.title)
+        }
+    }
+
+    private data class TreeRoot(val rootId: Long, val depth: Int, val title: String?)
 
     private fun scheduleAlarm(next: Long) {
         val intent = Intent(context, ReminderReceiver::class.java)

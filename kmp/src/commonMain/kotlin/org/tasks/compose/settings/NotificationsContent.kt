@@ -12,10 +12,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import org.jetbrains.compose.resources.stringResource
+import org.tasks.notifications.NotificationGroupOrder
+import org.tasks.notifications.NotificationGrouping
+import org.tasks.notifications.NotificationOrder
 import org.tasks.TasksUrls
 import org.tasks.compose.pickers.TimePickerDialog
 import org.tasks.viewmodel.NotificationsViewModel
+import org.tasks.viewmodel.NotificationsViewModel.OrderingDialog
 import org.tasks.viewmodel.NotificationsViewModel.TimePickerTarget
+import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.notification_grouping_drill
+import tasks.kmp.generated.resources.notification_grouping_off
+import tasks.kmp.generated.resources.notification_grouping_title
+import tasks.kmp.generated.resources.notification_group_order_root
+import tasks.kmp.generated.resources.notification_group_order_title
+import tasks.kmp.generated.resources.notification_group_order_urgent
+import tasks.kmp.generated.resources.notification_order_overdue
+import tasks.kmp.generated.resources.notification_order_priority
+import tasks.kmp.generated.resources.notification_order_title
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +84,10 @@ fun NotificationsContent(
         quietHoursEnabled = settings.quietHoursEnabled,
         quietHoursStart = settings.quietHoursStart,
         quietHoursEnd = settings.quietHoursEnd,
+        notificationOrder = settings.notificationOrder,
+        notificationGrouping = settings.notificationGrouping,
+        notificationGroupOrder = settings.notificationGroupOrder,
+        notificationSnoozeUrgency = settings.notificationSnoozeUrgency,
         onTroubleshooting = { openUri(TasksUrls.NOTIFICATIONS) },
         onBatteryOptimization = { onBatteryOptimization?.invoke() },
         onNotificationsEnabled = { viewModel.updateNotificationsEnabled(it) },
@@ -86,6 +105,10 @@ fun NotificationsContent(
         onQuietHours = { viewModel.updateQuietHours(it) },
         onQuietStart = { viewModel.openTimePicker(TimePickerTarget.QUIET_HOURS_START) },
         onQuietEnd = { viewModel.openTimePicker(TimePickerTarget.QUIET_HOURS_END) },
+        onNotificationOrder = { viewModel.openOrderingDialog(OrderingDialog.ORDER) },
+        onNotificationGrouping = { viewModel.openOrderingDialog(OrderingDialog.GROUPING) },
+        onNotificationGroupOrder = { viewModel.openOrderingDialog(OrderingDialog.GROUP_ORDER) },
+        onNotificationSnoozeUrgency = { viewModel.updateNotificationSnoozeUrgency(it) },
         bottomInsets = bottomInsets,
     )
 
@@ -95,6 +118,40 @@ fun NotificationsContent(
             onSave = { viewModel.updateTtsSubstitutions(it) },
             onDismiss = { viewModel.dismissTtsSubstitutionsDialog() },
         )
+    }
+
+    when (viewModel.orderingDialogTarget) {
+        OrderingDialog.ORDER -> OrderingOptionsDialog(
+            title = stringResource(Res.string.notification_order_title),
+            options = listOf(
+                NotificationOrder.OVERDUE_FIRST to Res.string.notification_order_overdue,
+                NotificationOrder.PRIORITY_FIRST to Res.string.notification_order_priority,
+            ),
+            selected = settings.notificationOrder,
+            onSelect = { viewModel.updateNotificationOrder(it) },
+            onDismiss = { viewModel.dismissOrderingDialog() },
+        )
+        OrderingDialog.GROUPING -> OrderingOptionsDialog(
+            title = stringResource(Res.string.notification_grouping_title),
+            options = listOf(
+                NotificationGrouping.OFF to Res.string.notification_grouping_off,
+                NotificationGrouping.DRILL_DOWN to Res.string.notification_grouping_drill,
+            ),
+            selected = settings.notificationGrouping,
+            onSelect = { viewModel.updateNotificationGrouping(it) },
+            onDismiss = { viewModel.dismissOrderingDialog() },
+        )
+        OrderingDialog.GROUP_ORDER -> OrderingOptionsDialog(
+            title = stringResource(Res.string.notification_group_order_title),
+            options = listOf(
+                NotificationGroupOrder.MOST_URGENT_MEMBER to Res.string.notification_group_order_urgent,
+                NotificationGroupOrder.GROUP_ROOT to Res.string.notification_group_order_root,
+            ),
+            selected = settings.notificationGroupOrder,
+            onSelect = { viewModel.updateNotificationGroupOrder(it) },
+            onDismiss = { viewModel.dismissOrderingDialog() },
+        )
+        null -> Unit
     }
 
     if (viewModel.showSnoozeDialog) {

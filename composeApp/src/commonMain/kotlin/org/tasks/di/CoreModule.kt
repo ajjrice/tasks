@@ -353,6 +353,14 @@ val coreModule: Module = module {
                 tasksPreferences.set(TasksPreferences.voiceReminders, value)
             override suspend fun setTtsSubstitutions(value: List<TtsSubstitution>) =
                 tasksPreferences.set(TasksPreferences.ttsSubstitutions, encodeTtsSubstitutions(value))
+            override suspend fun setNotificationOrder(value: Int) =
+                tasksPreferences.set(TasksPreferences.notificationOrder, value)
+            override suspend fun setNotificationGrouping(value: Int) =
+                tasksPreferences.set(TasksPreferences.notificationGrouping, value)
+            override suspend fun setNotificationGroupOrder(value: Int) =
+                tasksPreferences.set(TasksPreferences.notificationGroupOrder, value)
+            override suspend fun setNotificationSnoozeUrgency(value: Boolean) =
+                tasksPreferences.set(TasksPreferences.notificationSnoozeUrgency, value)
             override suspend fun setSwipeToSnoozeEnabled(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.swipeToSnoozeEnabled, value)
             override suspend fun setSwipeToSnoozeMinutes(value: Int) =
@@ -928,6 +936,22 @@ internal fun PreferencesSnapshot.notificationSettings() = NotificationSettings(
         notificationDefaults.bundleNotifications
     ),
     voiceReminders = get(TasksPreferences.voiceReminders, notificationDefaults.voiceReminders),
+    notificationOrder = get(
+        TasksPreferences.notificationOrder,
+        notificationDefaults.notificationOrder
+    ),
+    notificationGrouping = get(
+        TasksPreferences.notificationGrouping,
+        notificationDefaults.notificationGrouping
+    ),
+    notificationGroupOrder = get(
+        TasksPreferences.notificationGroupOrder,
+        notificationDefaults.notificationGroupOrder
+    ),
+    notificationSnoozeUrgency = get(
+        TasksPreferences.notificationSnoozeUrgency,
+        notificationDefaults.notificationSnoozeUrgency
+    ),
     // Unset -> "" -> decode falls back to DEFAULT_TTS_SUBSTITUTIONS; "[]" means
     // the user deliberately cleared the list.
     ttsSubstitutions = decodeTtsSubstitutions(get(TasksPreferences.ttsSubstitutions, "")),
