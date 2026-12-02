@@ -305,12 +305,11 @@ class TasksWidget : AppWidgetProvider() {
             )
         }
 
-        /** Gear tap: MainActivity forwards the widget id to the in-app settings pane. */
+        /** Gear tap: opens the widget's own settings activity (legacy-style, no app trip). */
         private fun getSettingsIntent(context: Context, widgetId: Int): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_WIDGET_SETTINGS, widgetId)
-            intent.flags = FLAGS
-            intent.action = "widget_settings"
+            val intent = Intent(context, WidgetSettingsActivity::class.java)
+                .putExtra(WidgetSettingsActivity.EXTRA_WIDGET, widgetId)
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             return PendingIntent.getActivity(
                 context,
                 widgetId,

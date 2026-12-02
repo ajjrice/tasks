@@ -80,6 +80,12 @@
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name="org.tasks.widget.WidgetSettingsActivity"
+            android:exported="false"
+            android:label="@string/widget_settings"
+            android:launchMode="singleTask"
+            android:taskAffinity=".widget" />
         <receiver
             android:name="org.tasks.notifications.SystemEventReceiver"
             android:exported="true">
