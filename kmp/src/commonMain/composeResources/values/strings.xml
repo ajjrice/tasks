@@ -709,6 +709,8 @@
     <string name="notification_separator_dialog_hint">Spoken aloud between unrelated items (not within a project). Leave empty for silence.</string>
     <string name="notification_separator_none">Silence</string>
     <string name="voice_max_duration_title">Max voice duration</string>
+    <string name="voice_announce_time_date_title">Announce time and date</string>
+    <string name="voice_announce_time_date_summary">Start each voice alert with "It\'s 5:45 PM on the third of January"</string>
     <string name="ws_appearance">Appearance</string>
     <string name="ws_list">List</string>
     <string name="ws_change_list">Change list</string>

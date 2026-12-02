@@ -256,8 +256,25 @@ class AndroidNotifier(
                 TasksPreferences.voiceMaxDurationSeconds,
                 org.tasks.preferences.DEFAULT_VOICE_MAX_DURATION_SECONDS,
             ).coerceIn(5, 180)
+            val titles = spokenTitles.map { applyTtsSubstitutions(it, substitutions) }
+            // Clock/date preamble leads every batch ("It's 5:45 PM on the third
+            // of January"); voice-only, never a notification row.
+            val announcedTitles = if (tasksPreferences.get(
+                    TasksPreferences.voiceAnnounceTimeDate,
+                    true,
+                )
+            ) {
+                listOf(
+                    VoiceAnnouncement.clockPrefix(
+                        org.tasks.time.DateTimeUtils2.currentTimeMillis(),
+                        android.text.format.DateFormat.is24HourFormat(context),
+                    ),
+                ) + titles
+            } else {
+                titles
+            }
             voiceOutputAssistant.enqueue(
-                spokenTitles.map { applyTtsSubstitutions(it, substitutions) },
+                announcedTitles,
                 maxDurationMs,
             )
             VoiceHoldService.start(context, maxDurationMs)

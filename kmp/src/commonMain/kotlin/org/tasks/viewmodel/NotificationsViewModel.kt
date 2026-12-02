@@ -242,6 +242,11 @@ open class NotificationsViewModel(
         persist { appPreferences.setVoiceMaxDuration(bounded) }
     }
 
+    fun updateVoiceAnnounceTimeDate(enabled: Boolean) {
+        settings = settings.copy(voiceAnnounceTimeDate = enabled)
+        persist { appPreferences.setVoiceAnnounceTimeDate(enabled) }
+    }
+
     fun updateSwipeToSnooze(enabled: Boolean) {
         settings = settings.copy(swipeToSnoozeEnabled = enabled)
         persist { appPreferences.setSwipeToSnoozeEnabled(enabled) }

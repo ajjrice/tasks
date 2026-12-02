@@ -93,6 +93,7 @@ fun NotificationsContent(
         notificationSnoozeUrgency = settings.notificationSnoozeUrgency,
         notificationVoiceSeparator = settings.notificationVoiceSeparator,
         voiceMaxDurationSeconds = settings.voiceMaxDurationSeconds,
+        voiceAnnounceTimeDate = settings.voiceAnnounceTimeDate,
         onTroubleshooting = { openUri(TasksUrls.NOTIFICATIONS) },
         onBatteryOptimization = { onBatteryOptimization?.invoke() },
         onNotificationsEnabled = { viewModel.updateNotificationsEnabled(it) },
@@ -116,6 +117,7 @@ fun NotificationsContent(
         onNotificationSnoozeUrgency = { viewModel.updateNotificationSnoozeUrgency(it) },
         onNotificationVoiceSeparator = { viewModel.openSeparatorDialog() },
         onVoiceMaxDuration = { viewModel.updateVoiceMaxDuration(it) },
+        onVoiceAnnounceTimeDate = { viewModel.updateVoiceAnnounceTimeDate(it) },
         bottomInsets = bottomInsets,
     )
 

@@ -100,6 +100,8 @@ import tasks.kmp.generated.resources.tts_substitutions
 import tasks.kmp.generated.resources.tts_substitutions_count
 import tasks.kmp.generated.resources.tts_substitutions_summary
 import tasks.kmp.generated.resources.troubleshooting
+import tasks.kmp.generated.resources.voice_announce_time_date_summary
+import tasks.kmp.generated.resources.voice_announce_time_date_title
 import tasks.kmp.generated.resources.voice_max_duration_title
 import tasks.kmp.generated.resources.wearable_notifications
 import tasks.kmp.generated.resources.wearable_notifications_summary
@@ -167,6 +169,7 @@ fun NotificationsScreen(
     notificationSnoozeUrgency: Boolean,
     notificationVoiceSeparator: String,
     voiceMaxDurationSeconds: Int,
+    voiceAnnounceTimeDate: Boolean,
     onTroubleshooting: () -> Unit,
     onBatteryOptimization: () -> Unit,
     onNotificationsEnabled: (Boolean) -> Unit,
@@ -190,6 +193,7 @@ fun NotificationsScreen(
     onNotificationSnoozeUrgency: (Boolean) -> Unit,
     onNotificationVoiceSeparator: () -> Unit,
     onVoiceMaxDuration: (Int) -> Unit,
+    onVoiceAnnounceTimeDate: (Boolean) -> Unit,
     bottomInsets: @Composable () -> Unit = {},
 ) {
     Column(
@@ -242,6 +246,7 @@ fun NotificationsScreen(
                 NotificationRow.WEARABLE.takeIf { showOngoingNotifications },
                 NotificationRow.BUNDLE.takeIf { showBundleNotifications },
                 NotificationRow.VOICE.takeIf { showVoiceReminders },
+                NotificationRow.VOICE_ANNOUNCE.takeIf { voiceEnabled },
                 NotificationRow.VOICE_MAX.takeIf { voiceEnabled },
                 NotificationRow.TTS_SUBSTITUTIONS.takeIf { showTtsSubstitutions },
             )
@@ -286,6 +291,13 @@ fun NotificationsScreen(
                         summary = stringResource(Res.string.EPr_voiceRemindersEnabled_desc_enabled),
                         checked = voiceEnabled,
                         onCheckedChange = onVoice,
+                    )
+                NotificationRow.VOICE_ANNOUNCE ->
+                    SwitchPreferenceRow(
+                        title = stringResource(Res.string.voice_announce_time_date_title),
+                        summary = stringResource(Res.string.voice_announce_time_date_summary),
+                        checked = voiceAnnounceTimeDate,
+                        onCheckedChange = onVoiceAnnounceTimeDate,
                     )
                 NotificationRow.VOICE_MAX ->
                     DurationSliderRow(
@@ -489,6 +501,7 @@ private enum class NotificationRow {
     WEARABLE,
     BUNDLE,
     VOICE,
+    VOICE_ANNOUNCE,
     VOICE_MAX,
     TTS_SUBSTITUTIONS,
 }

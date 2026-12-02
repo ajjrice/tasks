@@ -77,6 +77,8 @@ data class NotificationSettings(
     val notificationVoiceSeparator: String = DEFAULT_VOICE_SEPARATOR,
     /** Ceiling for one spoken announcement batch, seconds (slider 5..180). */
     val voiceMaxDurationSeconds: Int = DEFAULT_VOICE_MAX_DURATION_SECONDS,
+    /** Speak "It's 5:45 PM on the third of January" before the first title. */
+    val voiceAnnounceTimeDate: Boolean = true,
     val swipeToSnoozeEnabled: Boolean = false,
     val swipeToSnoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val defaultRemindersEnabled: Boolean = true,
@@ -233,6 +235,7 @@ interface AppPreferences {
     suspend fun setNotificationSnoozeUrgency(value: Boolean) = Unit
     suspend fun setNotificationVoiceSeparator(value: String) = Unit
     suspend fun setVoiceMaxDuration(value: Int) = Unit
+    suspend fun setVoiceAnnounceTimeDate(value: Boolean) = Unit
 
     suspend fun setSwipeToSnoozeEnabled(value: Boolean)
     suspend fun setSwipeToSnoozeMinutes(value: Int)
