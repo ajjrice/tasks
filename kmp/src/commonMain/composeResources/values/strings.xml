@@ -708,6 +708,7 @@
     <string name="notification_separator_title">Between projects, say</string>
     <string name="notification_separator_dialog_hint">Spoken aloud between unrelated items (not within a project). Leave empty for silence.</string>
     <string name="notification_separator_none">Silence</string>
+    <string name="voice_max_duration_title">Max voice duration</string>
     <string name="ws_appearance">Appearance</string>
     <string name="ws_list">List</string>
     <string name="ws_change_list">Change list</string>

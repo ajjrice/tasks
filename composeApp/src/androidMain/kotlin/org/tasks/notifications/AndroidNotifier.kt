@@ -248,9 +248,19 @@ class AndroidNotifier(
             val substitutions = decodeTtsSubstitutions(
                 tasksPreferences.get(TasksPreferences.ttsSubstitutions, ""),
             )
+            // User ceiling ("max voice duration", 5s..3min, default 15s): bounds
+            // the batch watchdog, and how long the hold service keeps the process
+            // alive past the receiver's goAsync window so long bursts are not
+            // truncated mid-sentence.
+            val maxDurationMs = 1_000L * tasksPreferences.get(
+                TasksPreferences.voiceMaxDurationSeconds,
+                org.tasks.preferences.DEFAULT_VOICE_MAX_DURATION_SECONDS,
+            ).coerceIn(5, 180)
             voiceOutputAssistant.enqueue(
                 spokenTitles.map { applyTtsSubstitutions(it, substitutions) },
+                maxDurationMs,
             )
+            VoiceHoldService.start(context, maxDurationMs)
         }
         return handled
     }

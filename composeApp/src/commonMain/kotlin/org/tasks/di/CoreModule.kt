@@ -363,6 +363,8 @@ val coreModule: Module = module {
                 tasksPreferences.set(TasksPreferences.notificationSnoozeUrgency, value)
             override suspend fun setNotificationVoiceSeparator(value: String) =
                 tasksPreferences.set(TasksPreferences.notificationVoiceSeparator, value)
+            override suspend fun setVoiceMaxDuration(value: Int) =
+                tasksPreferences.set(TasksPreferences.voiceMaxDurationSeconds, value)
             override suspend fun setSwipeToSnoozeEnabled(value: Boolean) =
                 tasksPreferences.set(TasksPreferences.swipeToSnoozeEnabled, value)
             override suspend fun setSwipeToSnoozeMinutes(value: Int) =
@@ -957,6 +959,10 @@ internal fun PreferencesSnapshot.notificationSettings() = NotificationSettings(
     notificationVoiceSeparator = get(
         TasksPreferences.notificationVoiceSeparator,
         notificationDefaults.notificationVoiceSeparator
+    ),
+    voiceMaxDurationSeconds = get(
+        TasksPreferences.voiceMaxDurationSeconds,
+        notificationDefaults.voiceMaxDurationSeconds
     ),
     // Unset -> "" -> decode falls back to DEFAULT_TTS_SUBSTITUTIONS; "[]" means
     // the user deliberately cleared the list.

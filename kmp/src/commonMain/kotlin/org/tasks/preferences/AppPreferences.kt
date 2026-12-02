@@ -20,6 +20,8 @@ import org.tasks.time.plusDays
 import org.tasks.time.withMillisOfDay
 
 const val DEFAULT_REMINDER_TIME = 18 * 60 * 60 * 1000
+/** Default ceiling for spoken reminder batches (15 s); slider allows up to 3 min. */
+const val DEFAULT_VOICE_MAX_DURATION_SECONDS = 15
 const val DEFAULT_QUIET_HOURS_START = 22 * 60 * 60 * 1000
 const val DEFAULT_QUIET_HOURS_END = 10 * 60 * 60 * 1000
 const val DEFAULT_SNOOZE_MINUTES = 15
@@ -73,6 +75,8 @@ data class NotificationSettings(
     val notificationGroupOrder: Int = NotificationGroupOrder.MOST_URGENT_MEMBER,
     val notificationSnoozeUrgency: Boolean = true,
     val notificationVoiceSeparator: String = DEFAULT_VOICE_SEPARATOR,
+    /** Ceiling for one spoken announcement batch, seconds (slider 5..180). */
+    val voiceMaxDurationSeconds: Int = DEFAULT_VOICE_MAX_DURATION_SECONDS,
     val swipeToSnoozeEnabled: Boolean = false,
     val swipeToSnoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val defaultRemindersEnabled: Boolean = true,
@@ -228,6 +232,7 @@ interface AppPreferences {
     suspend fun setNotificationGroupOrder(value: Int) = Unit
     suspend fun setNotificationSnoozeUrgency(value: Boolean) = Unit
     suspend fun setNotificationVoiceSeparator(value: String) = Unit
+    suspend fun setVoiceMaxDuration(value: Int) = Unit
 
     suspend fun setSwipeToSnoozeEnabled(value: Boolean)
     suspend fun setSwipeToSnoozeMinutes(value: Int)

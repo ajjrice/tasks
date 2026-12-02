@@ -226,6 +226,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val notificationGroupOrder = intPreferencesKey("notification_group_order")
         val notificationSnoozeUrgency = booleanPreferencesKey("notification_snooze_urgency")
         val notificationVoiceSeparator = stringPreferencesKey("notification_voice_separator")
+        val voiceMaxDurationSeconds = intPreferencesKey("voice_max_duration_seconds")
         val screenClearedAtShutdown = booleanPreferencesKey("screen_cleared_at_shutdown")
         val notificationSession = stringPreferencesKey("notification_session")
         val defaultRemindersEnabled = booleanPreferencesKey("default_reminders_enabled")

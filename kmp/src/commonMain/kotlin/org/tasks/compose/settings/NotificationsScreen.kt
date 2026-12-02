@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.tasks.kmp.formatTime
@@ -98,6 +100,7 @@ import tasks.kmp.generated.resources.tts_substitutions
 import tasks.kmp.generated.resources.tts_substitutions_count
 import tasks.kmp.generated.resources.tts_substitutions_summary
 import tasks.kmp.generated.resources.troubleshooting
+import tasks.kmp.generated.resources.voice_max_duration_title
 import tasks.kmp.generated.resources.wearable_notifications
 import tasks.kmp.generated.resources.wearable_notifications_summary
 
@@ -111,6 +114,20 @@ val SnoozeTimes: List<Pair<Int, StringResource>> = listOf(
 
 private fun snoozeLabel(minutes: Int): StringResource =
     SnoozeTimes.firstOrNull { it.first == minutes }?.second ?: SnoozeTimes.first().second
+
+/** Slider positions for "max voice duration": 5s..3min in 5s steps. */
+private val VoiceDurationSteps = (5..180 step 5).toList()
+
+/** Human label for a duration in seconds: "45 s", "2 min", "2 min 30 s". */
+fun voiceDurationLabel(seconds: Int): String {
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    return when {
+        minutes == 0 -> "$seconds s"
+        rest == 0 -> "$minutes min"
+        else -> "$minutes min $rest s"
+    }
+}
 
 private fun timeSummary(millisOfDay: Int, is24HourFormat: Boolean): String =
     formatTime(currentTimeMillis().withMillisOfDay(millisOfDay), is24HourFormat)
@@ -149,6 +166,7 @@ fun NotificationsScreen(
     notificationGroupOrder: Int,
     notificationSnoozeUrgency: Boolean,
     notificationVoiceSeparator: String,
+    voiceMaxDurationSeconds: Int,
     onTroubleshooting: () -> Unit,
     onBatteryOptimization: () -> Unit,
     onNotificationsEnabled: (Boolean) -> Unit,
@@ -171,6 +189,7 @@ fun NotificationsScreen(
     onNotificationGroupOrder: () -> Unit,
     onNotificationSnoozeUrgency: (Boolean) -> Unit,
     onNotificationVoiceSeparator: () -> Unit,
+    onVoiceMaxDuration: (Int) -> Unit,
     bottomInsets: @Composable () -> Unit = {},
 ) {
     Column(
@@ -223,6 +242,7 @@ fun NotificationsScreen(
                 NotificationRow.WEARABLE.takeIf { showOngoingNotifications },
                 NotificationRow.BUNDLE.takeIf { showBundleNotifications },
                 NotificationRow.VOICE.takeIf { showVoiceReminders },
+                NotificationRow.VOICE_MAX.takeIf { voiceEnabled },
                 NotificationRow.TTS_SUBSTITUTIONS.takeIf { showTtsSubstitutions },
             )
         ) { row ->
@@ -266,6 +286,12 @@ fun NotificationsScreen(
                         summary = stringResource(Res.string.EPr_voiceRemindersEnabled_desc_enabled),
                         checked = voiceEnabled,
                         onCheckedChange = onVoice,
+                    )
+                NotificationRow.VOICE_MAX ->
+                    DurationSliderRow(
+                        title = stringResource(Res.string.voice_max_duration_title),
+                        seconds = voiceMaxDurationSeconds,
+                        onValueChange = onVoiceMaxDuration,
                     )
                 NotificationRow.TTS_SUBSTITUTIONS ->
                     PreferenceRow(
@@ -463,6 +489,7 @@ private enum class NotificationRow {
     WEARABLE,
     BUNDLE,
     VOICE,
+    VOICE_MAX,
     TTS_SUBSTITUTIONS,
 }
 
@@ -490,6 +517,51 @@ private fun <T : Any> CardGroup(rows: List<T>, row: @Composable (T) -> Unit) {
         }
     }
     Spacer(modifier = Modifier.height(SettingsContentPadding))
+}
+
+@Composable
+private fun DurationSliderRow(
+    title: String,
+    seconds: Int,
+    onValueChange: (Int) -> Unit,
+) {
+    // Discrete 5s steps (5s..3min); the shared SliderPreferenceRow renders a
+    // tick per integer which is unusable over a 175-wide range.
+    val index = VoiceDurationSteps.indexOf(seconds).takeIf { it >= 0 } ?: 2
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = SettingsContentPadding + SettingsIconSize + SettingsContentPadding,
+                end = SettingsContentPadding,
+                top = SettingsRowPadding,
+                bottom = SettingsRowPadding,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = voiceDurationLabel(VoiceDurationSteps.getOrElse(index) { seconds }),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(
+            value = index.toFloat(),
+            onValueChange = { onValueChange(VoiceDurationSteps[it.roundToInt().coerceIn(0, VoiceDurationSteps.lastIndex)]) },
+            valueRange = 0f..VoiceDurationSteps.lastIndex.toFloat(),
+            steps = VoiceDurationSteps.lastIndex - 1,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable

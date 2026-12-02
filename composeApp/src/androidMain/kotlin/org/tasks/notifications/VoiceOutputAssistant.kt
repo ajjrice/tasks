@@ -44,15 +44,17 @@ class VoiceOutputAssistant(private val context: Context) {
      * Queue [texts] for announcement on the serialising voice thread; returns
      * immediately. Batches play strictly in submission order, one engine per
      * batch, so overlapping trigger passes cannot cut each other off.
+     *
+     * [maxDurationMs] is the batch watchdog ceiling (user preference
+     * "max voice duration"): a batch that has not drained by then is cut off,
+     * matching the legacy behaviour of bounding speech per trigger.
      */
-    fun enqueue(texts: List<String>) {
+    fun enqueue(texts: List<String>, maxDurationMs: Long) {
         val toSpeak = texts.filter { it.isNotBlank() }
         if (toSpeak.isEmpty()) {
             return
         }
-        // Scale the batch watchdog with burst length: ~5s per title, floor 15s.
-        val budget = (15_000L + 5_000L * toSpeak.size).coerceAtMost(180_000L)
-        speechQueue.execute { runBatch(toSpeak, budget) }
+        speechQueue.execute { runBatch(toSpeak, maxDurationMs.coerceAtLeast(1_000L)) }
     }
 
     /**

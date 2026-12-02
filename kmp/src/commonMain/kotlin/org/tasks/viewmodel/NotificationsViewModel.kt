@@ -236,6 +236,12 @@ open class NotificationsViewModel(
         persist { appPreferences.setNotificationVoiceSeparator(phrase) }
     }
 
+    fun updateVoiceMaxDuration(seconds: Int) {
+        val bounded = seconds.coerceIn(5, 180)
+        settings = settings.copy(voiceMaxDurationSeconds = bounded)
+        persist { appPreferences.setVoiceMaxDuration(bounded) }
+    }
+
     fun updateSwipeToSnooze(enabled: Boolean) {
         settings = settings.copy(swipeToSnoozeEnabled = enabled)
         persist { appPreferences.setSwipeToSnoozeEnabled(enabled) }
