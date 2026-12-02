@@ -68,8 +68,11 @@ class TasksApplication : Application() {
             OpenTaskContentObserver.registerObserver(this@TasksApplication, observer)
             // Re-arm reminders after every cold start: channels exist, overdue
             // alarms fire as catch-up, and the AlarmManager points at the next one
-            // (pending alarms do not survive reboot/update on their own).
-            koin.get<org.tasks.notifications.AndroidNotifier>().kick("application start")
+            // (pending alarms do not survive reboot/update on their own). Voice
+            // gets the full app-process budget: the overdue burst is announced
+            // in full, serially, instead of the last title winning.
+            koin.get<org.tasks.notifications.AndroidNotifier>()
+                .kick("application start", org.tasks.notifications.AndroidNotifier.APP_VOICE_BUDGET_MS)
         }
     }
 }

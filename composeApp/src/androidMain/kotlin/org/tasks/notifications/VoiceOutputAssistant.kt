@@ -18,9 +18,13 @@ private const val TAG = "VoiceOutputAssistant"
  * Reads reminder titles aloud via the system TextToSpeech engine, mirroring the
  * legacy com.todoroo.astrid.voice.VoiceOutputAssistant (which used the
  * pre-API-21 HashMap/OnUtteranceCompletedListener API). Spoken on the
- * notification audio stream; the engine is initialised lazily and shut down
- * once the utterance queue drains, so a reminder burst holds no long-lived
- * TTS binding.
+ * notification audio stream; one engine per queued batch, torn down once the
+ * batch drains.
+ *
+ * Rate limit: when the app opens, every overdue reminder fires at once. Batches
+ * are announced on a single serialising queue ([enqueue]) so concurrent passes
+ * (app-open kick, alarm receiver, boot receiver) never flush each other, and the
+ * app process drains the whole backlog instead of a fixed budget.
  */
 class VoiceOutputAssistant(private val context: Context) {
 
@@ -37,10 +41,39 @@ class VoiceOutputAssistant(private val context: Context) {
                 NotificationManager.INTERRUPTION_FILTER_NONE
 
     /**
-     * Speak [texts] in order, returning once the queue drains or [timeoutMillis]
-     * elapses (receiver goAsync windows are ~10s, so callers can bound the block).
+     * Queue [texts] for announcement on the serialising voice thread; returns
+     * immediately. Batches play strictly in submission order, one engine per
+     * batch, so overlapping trigger passes cannot cut each other off.
      */
-    fun speakBlocking(texts: List<String>, timeoutMillis: Long = 30_000L) {
+    fun enqueue(texts: List<String>) {
+        val toSpeak = texts.filter { it.isNotBlank() }
+        if (toSpeak.isEmpty()) {
+            return
+        }
+        // Scale the batch watchdog with burst length: ~5s per title, floor 15s.
+        val budget = (15_000L + 5_000L * toSpeak.size).coerceAtMost(180_000L)
+        speechQueue.execute { runBatch(toSpeak, budget) }
+    }
+
+    /**
+     * Block until every queued batch has been announced or [timeoutMillis]
+     * elapses. Receiver goAsync windows (~10s) bound this well below the queue
+     * drain time; the app-open path passes a budget large enough to cover the
+     * whole backlog, keeping the process alive until speech finishes.
+     */
+    fun awaitIdle(timeoutMillis: Long) {
+        // FIFO single-thread executor: a marker task runs only after backlog drain.
+        try {
+            speechQueue.submit<Unit> { }.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: Exception) {
+            Logger.w(tag = TAG) { "voice drain wait ended: ${e.message}" }
+        }
+    }
+
+    /** Speak [texts] in order on a fresh engine, returning when it drains or [timeoutMillis] elapses. */
+    private fun runBatch(texts: List<String>, timeoutMillis: Long) {
         val toSpeak = texts.filter { it.isNotBlank() }
         if (toSpeak.isEmpty()) {
             return
@@ -120,4 +153,9 @@ class VoiceOutputAssistant(private val context: Context) {
     companion object {
         private const val LAST_ID = "reminder-last"
     }
+
+    private val speechQueue: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "voice-reminder").apply { isDaemon = true }
+        }
 }

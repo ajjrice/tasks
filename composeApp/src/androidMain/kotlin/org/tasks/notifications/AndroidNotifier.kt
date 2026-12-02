@@ -12,7 +12,9 @@ import androidx.core.app.NotificationManagerCompat
 import co.touchlab.kermit.Logger
 import com.todoroo.astrid.alarms.AlarmService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.tasks.MainActivity
 import org.tasks.data.dao.NotificationDao
 import org.tasks.data.dao.TaskDao
@@ -56,11 +58,18 @@ class AndroidNotifier(
 
     // ---- lifecycle -------------------------------------------------------
 
-    /** Create channels (idempotent) and run a trigger-and-reschedule pass. */
-    suspend fun kick(caller: String) {
+    /**
+     * Create channels (idempotent) and run a trigger-and-reschedule pass.
+     * [voiceBudgetMs] bounds how long the caller waits for queued voice
+     * announcements to drain: receiver goAsync windows must stay ~8s, while the
+     * app process can afford the whole backlog (app-open overdue burst).
+     */
+    suspend fun kick(caller: String, voiceBudgetMs: Long = RECEIVER_VOICE_BUDGET_MS) {
         createChannels()
         upgradeState.awaitReady("AndroidNotifier kick ($caller)")
         triggerPass()
+        // awaitIdle blocks its thread; callers may be on Dispatchers.Main.
+        withContext(Dispatchers.IO) { voiceOutputAssistant.awaitIdle(voiceBudgetMs) }
     }
 
     fun createChannels() {
@@ -186,10 +195,11 @@ class AndroidNotifier(
                 !voiceOutputAssistant.notificationsMuted()
         ) {
             // Legacy parity (Notifier.triggerNotifications): read the titles aloud
-            // on the notification stream. Bounded so a boot-receiver goAsync window
-            // can't be blown by a long overdue burst; the call-state gate from the
-            // legacy app is omitted intentionally (would need READ_PHONE_STATE).
-            voiceOutputAssistant.speakBlocking(spokenTitles, timeoutMillis = 8_000)
+            // on the notification stream. Fire-and-forget onto the serialising
+            // voice queue — kick()/awaitIdle decides how long the caller stays
+            // alive to hear them. The legacy call-state gate is omitted
+            // intentionally (would need READ_PHONE_STATE).
+            voiceOutputAssistant.enqueue(spokenTitles)
         }
         return handled
     }
@@ -222,5 +232,9 @@ class AndroidNotifier(
         const val CHANNEL_MISCELLANEOUS = "notifications_miscellaneous"
         const val EXTRA_TASK_ID = "task_id"
         private const val ALARM_REQUEST_CODE = 91
+        /** goAsync windows are ~10s; leave room for DB + presentation work. */
+        const val RECEIVER_VOICE_BUDGET_MS = 8_000L
+        /** App-open burst: enough for a long overdue backlog to be read in full. */
+        const val APP_VOICE_BUDGET_MS = 180_000L
     }
 }
