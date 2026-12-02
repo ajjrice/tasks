@@ -206,6 +206,10 @@ internal class TasksWidgetBuilder(
                     setViewVisibility(R.id.divider, View.GONE)
                 }
                 removeAllViews(R.id.chips)
+                // Row views are re-bound, not re-inflated, on refresh passes: the
+                // addView ops replay against existing views, so every chip target
+                // must be cleared first or chips accumulate per re-render.
+                removeAllViews(R.id.widget_subtask_container)
                 if (settings.showSubtaskChips && taskContainer.hasChildren()) {
                     // Title line, right-justified — matches the main app's TaskRow.
                     val chip = chipProvider.getSubtaskChip(taskContainer)
