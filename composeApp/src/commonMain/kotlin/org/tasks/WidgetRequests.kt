@@ -22,17 +22,3 @@ class WidgetRequests {
         return _newTask.tryEmit(encodedFilter)
     }
 }
-
-/**
- * Live re-render requests from in-process UI (the W2 settings pane) keyed by
- * widget id. The Android-side WidgetRefreshCoordinator collects; other
- * platforms have no widgets, so an uncollected emit is simply dropped.
- */
-class WidgetRefreshRequests {
-    private val _refreshes = MutableSharedFlow<String>(extraBufferCapacity = 16)
-    val refreshes: SharedFlow<String> = _refreshes
-
-    fun requestRefresh(widgetId: String) {
-        _refreshes.tryEmit(widgetId)
-    }
-}

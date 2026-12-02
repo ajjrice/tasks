@@ -140,7 +140,6 @@ val coreModule: Module = module {
     single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }
     single { org.tasks.WidgetRequests() }
-    single { org.tasks.WidgetRefreshRequests() }
     single { org.tasks.selection.SelectedTaskStore() }
     single { Json { ignoreUnknownKeys = true } }
     single { get<Database>().caldavDao() }

@@ -22,7 +22,6 @@ class WidgetRefreshCoordinator(
     private val context: Context,
     private val refreshBroadcaster: ComposeRefreshBroadcaster,
     private val scope: CoroutineScope,
-    private val widgetRefreshRequests: org.tasks.WidgetRefreshRequests,
 ) {
     @OptIn(FlowPreview::class)
     fun start() {
@@ -36,14 +35,6 @@ class WidgetRefreshCoordinator(
                         ids.forEach { id -> TasksWidget.renderAndUpdate(context, id) }
                     }
                 }
-            }
-            .launchIn(scope)
-
-        // W2: the settings pane writes a preference and asks for its widget by id;
-        // re-render that widget only (no debounce — each edit is deliberate).
-        widgetRefreshRequests.refreshes
-            .onEach { id ->
-                id.toIntOrNull()?.let { withRefreshLock { TasksWidget.renderAndUpdate(context, it) } }
             }
             .launchIn(scope)
     }

@@ -7,7 +7,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.compose.KoinContext
 import org.koin.compose.koinInject
@@ -26,10 +28,20 @@ import org.tasks.themes.TasksTheme
  */
 class WidgetSettingsActivity : ComponentActivity() {
 
+    private var widgetId = -1
+
+    /**
+     * Latest preference write from the pane. The widget re-renders once on pause
+     * (back/home/gesture) after this job settles — no live refresh: the pane is
+     * full-screen so the widget is hidden anyway, and refreshing per edit raced
+     * the async write (each render showed the previous value).
+     */
+    private var pendingWrite: kotlinx.coroutines.Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)
+        widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)
         if (widgetId < 0) {
             finish()
             return
@@ -54,10 +66,21 @@ class WidgetSettingsActivity : ComponentActivity() {
                 TasksTheme(theme = theme, primary = color) {
                     WidgetSettingsScreen(
                         widgetId = widgetId.toString(),
+                        onWriteScheduled = { pendingWrite = it },
                         onDismiss = { finish() },
                     )
                 }
             }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (widgetId < 0) return
+        val id = widgetId
+        lifecycleScope.launch(kotlinx.coroutines.NonCancellable) {
+            pendingWrite?.join()
+            TasksWidget.renderAndUpdate(this@WidgetSettingsActivity, id)
         }
     }
 

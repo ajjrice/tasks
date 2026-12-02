@@ -36,7 +36,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import org.tasks.WidgetRefreshRequests
 import org.tasks.compose.PlatformBackHandler
 import org.tasks.compose.components.SymbolIcon
 import org.tasks.compose.drawer.DrawerItem
@@ -93,10 +92,10 @@ import tasks.kmp.generated.resources.ws_title
 @Composable
 fun WidgetSettingsScreen(
     widgetId: String,
+    onWriteScheduled: (kotlinx.coroutines.Job) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val tasksPreferences = koinInject<TasksPreferences>()
-    val refreshRequests = koinInject<WidgetRefreshRequests>()
     val filterCodec = koinInject<FilterPreferenceCodec>()
     val prefs = remember(widgetId) {
         WidgetPreferences(tasksPreferences, widgetId.toIntOrNull() ?: -1)
@@ -124,12 +123,16 @@ fun WidgetSettingsScreen(
         currentFilter = filterCodec.decode(encoded)
     }
 
+    // The widget is hidden behind this full-screen pane, so there is nothing to
+    // update live; the activity re-renders the widget once on pause, after these
+    // writes have settled. Per-edit refresh raced the async DataStore write (the
+    // render saw the *previous* value), which read as settings lagging one edit.
     fun persist(next: WidgetPreferences.WidgetSettingsState) {
         state = next
-        scope.launch {
+        val job = scope.launch {
             prefs.saveSettingsState(next)
-            refreshRequests.requestRefresh(widgetId)
         }
+        onWriteScheduled(job)
     }
 
     PlatformBackHandler(enabled = true, onBack = onDismiss)
@@ -329,11 +332,11 @@ fun WidgetSettingsScreen(
                                         showPicker = false
                                         val encoded = filterCodec.encode(item.filter)
                                         if (encoded != null) {
-                                            scope.launch {
+                                            val job = scope.launch {
                                                 prefs.setFilterEncoded(encoded)
                                                 state = state?.copy(filterEncoded = encoded)
-                                                refreshRequests.requestRefresh(widgetId)
                                             }
+                                            onWriteScheduled(job)
                                         }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 4.dp),
