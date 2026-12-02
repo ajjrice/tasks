@@ -13,9 +13,11 @@ import org.tasks.data.dao.CaldavDao
 import org.tasks.data.dao.CompletionDao
 import org.tasks.data.dao.TaskDao
 import org.tasks.data.entity.Task
+import org.tasks.data.setDueDateAdjustingHideUntil
 import org.tasks.notifications.CancelReason
 import org.tasks.notifications.Notifier
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
+import org.tasks.time.endOfDay
 
 private const val TAG = "TaskCompleter"
 
@@ -48,6 +50,19 @@ class TaskCompleter(
     private val soundPlayer: SoundPlayer,
     private val refusals: CompletionRefusals = CompletionRefusals(),
 ) {
+    /**
+     * A recurring task whose next occurrence is already scheduled beyond today
+     * has done its work for today: it either completed-and-repeated earlier,
+     * or its next occurrence simply hasn't come round yet. Such tasks must not
+     * be swept into a parent's completion cascade (double-advancing their
+     * recurrence) and must not block the `children` (dependent-project) rule.
+     *
+     * Day-based due dates are end-of-day stamps in Tasks' urgency encoding, so
+     * the cut is strictly after today's endOfDay — an open child due TODAY
+     * (endOfDay) still counts as open.
+     */
+    private fun Task.isDoneForToday(now: Long): Boolean =
+        isRecurring && dueDate > now.endOfDay()
     suspend fun setComplete(taskId: Long, completed: Boolean = true): CompletionResult =
         taskDao
             .fetch(taskId)
@@ -68,6 +83,9 @@ class TaskCompleter(
     ): CompletionResult {
         if (completed && item.projectRules.hasRule(ProjectRules.CHILDREN)) {
             val blockers = taskDao.getIncompleteChildrenIds(item.id)
+                .mapNotNull { taskDao.fetch(it) }
+                .filterNot { it.isDoneForToday(currentTimeMillis()) }
+                .map { it.id }
             if (blockers.isNotEmpty()) {
                 Logger.d(TAG) { "Completion of ${item.id} refused: open subtasks $blockers" }
                 refusals.report()
@@ -83,7 +101,16 @@ class TaskCompleter(
         ArrayList<Task?>()
             .apply {
                 if (includeChildren) {
-                    addAll(taskDao.getChildren(item.id).let { taskDao.fetch(it) })
+                    // A recurring child that has already rolled past today is
+                    // "done for today" — sweeping it in would complete it a
+                    // second time and double-advance its recurrence (the
+                    // extra-day drift on repeating checklists).
+                    addAll(
+                        taskDao
+                            .getChildren(item.id)
+                            .let { taskDao.fetch(it) }
+                            .filterNot { completed && it.isDoneForToday(currentTimeMillis()) }
+                    )
                 }
                 if (!completed) {
                     addAll(taskDao.getParents(item.id).let { taskDao.fetch(it) })
@@ -104,6 +131,36 @@ class TaskCompleter(
                 }
             }
         return CompletionResult.Applied
+    }
+
+    /**
+     * When a recurring parent advances to its next occurrence, plain (non-
+     * recurring) descendants re-open with it — they are permanent fixtures of
+     * the checklist. Their dates must ride along with the parent's occurrence,
+     * or they accrete as overdue cruft with the original epoch's times
+     * (time-of-day staggering included: a 08:00 child stays an 08:00 child).
+     */
+    private suspend fun shiftPlainDescendants(taskId: Long, oldDue: Long, newDue: Long) {
+        val delta = newDue - oldDue
+        if (oldDue <= 0 || newDue <= 0 || delta == 0L) {
+            return
+        }
+        taskDao
+            .getChildren(taskId)
+            .let { taskDao.fetch(it) }
+            .filter { !it.readOnly && !it.isRecurring }
+            .forEach { child ->
+                val original = child.copy()
+                when {
+                    child.dueDate > 0 -> child.setDueDateAdjustingHideUntil(
+                        child.dueDate + delta,
+                        shiftWithinDay = true,
+                    )
+                    child.hideUntil > 0 -> child.hideUntil += delta
+                    else -> return@forEach
+                }
+                taskSaver.save(child, original)
+            }
     }
 
     suspend fun setComplete(tasks: List<Task>, completionDate: Long) {
@@ -128,10 +185,12 @@ class TaskCompleter(
                         calendarHelper.updateEvent(task)
 
                         if (caldavDao.getAccountForTask(task.id)?.isSuppressRepeatingTasks != true) {
+                            val preRepeatDueDate = task.dueDate
                             if (repeatTaskHelper.handleRepeat(task)) {
                                 repeated.add(task)
                             }
                             if (task.completionDate == 0L) {
+                                shiftPlainDescendants(task.id, preRepeatDueDate, task.dueDate)
                                 setComplete(task, false)
                             }
                         }
