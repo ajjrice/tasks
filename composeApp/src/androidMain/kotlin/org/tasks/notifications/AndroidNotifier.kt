@@ -136,12 +136,40 @@ class AndroidNotifier(
     suspend fun triggerPass() {
         createChannels()
         if (!tasksPreferences.get(TasksPreferences.notificationsEnabled, true)) {
-            // Master switch off: stand down the alarm entirely.
+            // Master switch off: stand down the alarm entirely, and clear any
+            // notifications already posted (otherwise persistent rows would
+            // linger in the shade with no engine left to retire them).
             scheduleAlarm(0L)
+            cancelAll(CancelReason.DISABLED)
             return
         }
+        reconcileStaleNotifications()
         val next = alarmService().triggerAlarms { due -> present(due) }
         scheduleAlarm(next)
+    }
+
+    /**
+     * Cancel OS notifications whose task no longer owns an active alarm row.
+     *
+     * Posting is level-triggered while the alarm row exists, but turning a
+     * reminder off (or clearing its due time) only deletes the alarm row — the
+     * already-posted notification would otherwise live forever, and with
+     * "persistent notifications" on it cannot even be swiped away. Every pass
+     * (app open, task save, alarm fire, boot) reconciles the queue against the
+     * alarm table so a disabled reminder clears within one pass.
+     */
+    private suspend fun reconcileStaleNotifications() {
+        val queued = notificationDao.getAll()
+        if (queued.isEmpty()) {
+            return
+        }
+        val active = alarmService().taskIdsWithActiveAlarms()
+        val stale = queued.filterNot(active::contains)
+        if (stale.isEmpty()) {
+            return
+        }
+        Logger.d(tag = TAG) { "Reconcile: cancelling stale notifications for $stale" }
+        cancel(stale, CancelReason.STALE)
     }
 
     /**

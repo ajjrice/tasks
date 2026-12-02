@@ -35,6 +35,15 @@ class AlarmService(
     suspend fun getAlarms(taskId: Long): List<Alarm> = alarmDao.getAlarms(taskId)
 
     /**
+     * Task ids that currently own at least one active alarm row. Used by the
+     * Android runtime to reconcile already-posted notifications against the
+     * alarm table: a queued notification whose task lost its alarm (reminder
+     * switched off, due time cleared) is a ghost and must be cancelled.
+     */
+    suspend fun taskIdsWithActiveAlarms(): Set<Long> =
+        alarmDao.getActiveAlarms().mapTo(mutableSetOf()) { it.task }
+
+    /**
      * Save the given array of alarms into the database
      *
      * @return true if data was changed
