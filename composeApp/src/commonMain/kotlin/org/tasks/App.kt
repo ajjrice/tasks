@@ -718,6 +718,23 @@ fun App(
                 ?: EmptyDrawerState
             val materialDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
             val chromeScope = rememberCoroutineScope()
+            // Alex: the drawer must never survive a background round-trip - the app
+            // reopening (or being opened by a notification deep link) with the drawer
+            // covering the task list is never wanted. Collapse it whenever we stop.
+            val chromeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(chromeLifecycle) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+                            && materialDrawerState.isOpen) {
+                        chromeScope.launch {
+                            if (reduceAnimations) materialDrawerState.snapTo(DrawerValue.Closed)
+                            else materialDrawerState.animateTo(DrawerValue.Closed, tween(80))
+                        }
+                    }
+                }
+                chromeLifecycle.lifecycle.addObserver(observer)
+                onDispose { chromeLifecycle.lifecycle.removeObserver(observer) }
+            }
             val chromeCaldavDao = koinInject<CaldavDao>()
             val tasksAccountDataRepository = koinInject<TasksAccountDataRepository>()
             val isDarkChrome = isDarkTheme()
