@@ -50,6 +50,7 @@ internal class TasksWidgetBuilder(
     private val taskDao: TaskDao,
     private val chipProvider: WidgetChipProvider,
     private val headerFormatter: HeaderFormatter,
+    private val armedTaskId: Long? = null,
 ) {
     private val indentPadding = (20 * context.resources.displayMetrics.density).toInt()
     private val settings = widgetPreferences.getWidgetListSettings(
@@ -183,6 +184,21 @@ internal class TasksWidgetBuilder(
                     setViewPadding(R.id.widget_complete_box, hPad, 0, 0, 0)
                     setBackgroundResource(R.id.widget_complete_box, 0)
                     setImageViewResource(R.id.widget_complete_box, 0)
+                }
+                // W2 completion guard: an armed task shows a green "Complete" chip; the
+                // second tap (chip or checkbox — both fill in COMPLETE_TASK) completes.
+                if (armedTaskId == task.id) {
+                    setTextViewText(R.id.widget_confirm, context.getString(R.string.widget_mark_complete))
+                    setViewVisibility(R.id.widget_confirm, View.VISIBLE)
+                    setOnClickFillInIntent(
+                        R.id.widget_confirm,
+                        Intent(WidgetClickActivity.COMPLETE_TASK)
+                            .putExtra(WidgetClickActivity.EXTRA_TASK_ID, task.id)
+                            .putExtra(WidgetClickActivity.EXTRA_COMPLETED, !task.isCompleted)
+                            .putExtra(WidgetClickActivity.EXTRA_WIDGET, widgetId),
+                    )
+                } else {
+                    setViewVisibility(R.id.widget_confirm, View.GONE)
                 }
                 setViewPadding(R.id.top_padding, 0, settings.vPad, 0, 0)
                 setViewPadding(R.id.bottom_padding, 0, settings.vPad, 0, 0)

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         }
         handleNotificationTask(intent)
         handleWidgetNewTask(intent)
+        handleWidgetSettings(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleNotificationTask(intent)
         handleWidgetNewTask(intent)
+        handleWidgetSettings(intent)
     }
 
     /**
@@ -129,7 +131,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Widget gear tap: open the widget's settings pane. Same retry-until-accepted
+     * handshake as the new-task request — App.kt's collector owns the dialog state.
+     */
+    private fun handleWidgetSettings(intent: Intent?) {
+        val widgetId = intent?.getIntExtra(EXTRA_WIDGET_SETTINGS, -1)?.takeIf { it >= 0 } ?: return
+        intent.removeExtra(EXTRA_WIDGET_SETTINGS)
+        appScope.launch {
+            upgradeState.awaitReady("Widget settings request")
+            withTimeoutOrNull(10_000) {
+                while (!widgetRequests.requestSettings(widgetId.toString())) {
+                    delay(250)
+                }
+            }
+        }
+    }
+
     companion object {
         const val EXTRA_WIDGET_NEW_TASK = "extra_widget_new_task"
+        const val EXTRA_WIDGET_SETTINGS = "extra_widget_settings"
     }
 }

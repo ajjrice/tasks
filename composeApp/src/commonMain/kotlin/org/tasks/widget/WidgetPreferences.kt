@@ -112,7 +112,7 @@ class WidgetPreferences(
         WidgetHeaderSettings(
             showHeader = bool("show_header", true),
             showTitle = bool("show_title", true),
-            showSettings = bool("show_settings", false),
+            showSettings = bool("show_settings", true),
             showMenu = bool("show_menu", true),
             color = color,
             backgroundColor = backgroundColor,
@@ -145,6 +145,107 @@ class WidgetPreferences(
         dueDatePosition = int("due_date_position", 0),
         isDark = isDark,
     )
+
+    // W2: completion guard (Alex: home-screen mis-taps complete tasks too easily).
+    // Default ON: the first checkbox tap only arms the confirmation chip; the second tap
+    // completes. Per-widget, so a deliberate inbox sweep can opt out.
+    var completionGuard: Boolean
+        get() = bool("completion_guard", true)
+        set(value) = runBlocking { tasksPreferences.set(boolKeys("completion_guard"), value) }
+
+    // Settings-pane surface: typed access by bare key name (the "widget_<id>_" prefix is
+    // applied by the key helpers), mirroring how the getters above read the same keys.
+    suspend fun readBoolean(key: String, default: Boolean): Boolean =
+        tasksPreferences.get(boolKeys(key), default)
+
+    suspend fun readInt(key: String, default: Int): Int =
+        tasksPreferences.get(intKeys(key), default)
+
+    suspend fun readFloat(key: String, default: Float): Float =
+        tasksPreferences.get(floatKeys(key), default)
+
+    suspend fun readString(key: String, default: String): String =
+        tasksPreferences.get(stringKeys(key), default)
+
+    suspend fun writeBoolean(key: String, value: Boolean) =
+        tasksPreferences.set(boolKeys(key), value)
+
+    suspend fun writeInt(key: String, value: Int) =
+        tasksPreferences.set(intKeys(key), value)
+
+    suspend fun writeFloat(key: String, value: Float) =
+        tasksPreferences.set(floatKeys(key), value)
+
+    suspend fun setFilterEncoded(encoded: String) =
+        tasksPreferences.set(stringKeys("filter"), encoded)
+
+    /**
+     * Snapshot of everything the W2 settings pane edits, loaded with the same
+     * defaults the render path uses so the pane never shows a value the widget
+     * is not honouring. Saving writes every field back under the bare keys.
+     */
+    data class WidgetSettingsState(
+        val filterEncoded: String,
+        val showTitle: Boolean,
+        val showMenu: Boolean,
+        val showSettings: Boolean,
+        val showCheckboxes: Boolean,
+        val showDescription: Boolean,
+        val showDividers: Boolean,
+        val showSubtasks: Boolean,
+        val showStartDates: Boolean,
+        val showPlaces: Boolean,
+        val showLists: Boolean,
+        val showTags: Boolean,
+        val completionGuard: Boolean,
+        val textSizeSp: Float,
+        val spacingMode: Int,
+        val headerOpacity: Int,
+        val rowOpacity: Int,
+        val footerOpacity: Int,
+    )
+
+    suspend fun loadSettingsState(defaultTextSizeSp: Float = 16f): WidgetSettingsState =
+        WidgetSettingsState(
+            filterEncoded = readString("filter", ""),
+            showTitle = readBoolean("show_title", true),
+            showMenu = readBoolean("show_menu", true),
+            showSettings = readBoolean("show_settings", true),
+            showCheckboxes = readBoolean("show_checkboxes", true),
+            showDescription = readBoolean("show_description", true),
+            showDividers = readBoolean("show_dividers", true),
+            showSubtasks = readBoolean("show_subtasks", true),
+            showStartDates = readBoolean("show_start_dates", true),
+            showPlaces = readBoolean("show_places", true),
+            showLists = readBoolean("show_lists", true),
+            showTags = readBoolean("show_tags", true),
+            completionGuard = readBoolean("completion_guard", true),
+            textSizeSp = readFloat("font_size", defaultTextSizeSp),
+            spacingMode = readInt("spacing", 0),
+            headerOpacity = readInt("header_opacity", 100),
+            rowOpacity = readInt("opacity", 100),
+            footerOpacity = readInt("footer_opacity", 100),
+        )
+
+    suspend fun saveSettingsState(s: WidgetSettingsState) {
+        writeBoolean("show_title", s.showTitle)
+        writeBoolean("show_menu", s.showMenu)
+        writeBoolean("show_settings", s.showSettings)
+        writeBoolean("show_checkboxes", s.showCheckboxes)
+        writeBoolean("show_description", s.showDescription)
+        writeBoolean("show_dividers", s.showDividers)
+        writeBoolean("show_subtasks", s.showSubtasks)
+        writeBoolean("show_start_dates", s.showStartDates)
+        writeBoolean("show_places", s.showPlaces)
+        writeBoolean("show_lists", s.showLists)
+        writeBoolean("show_tags", s.showTags)
+        writeBoolean("completion_guard", s.completionGuard)
+        writeFloat("font_size", s.textSizeSp)
+        writeInt("spacing", s.spacingMode)
+        writeInt("header_opacity", s.headerOpacity)
+        writeInt("opacity", s.rowOpacity)
+        writeInt("footer_opacity", s.footerOpacity)
+    }
 
     fun delete() {
         runBlocking { tasksPreferences.removeByPrefix(prefix) }

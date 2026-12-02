@@ -46,8 +46,27 @@ class WidgetClickActivity : ComponentActivity() {
                 Logger.d(tag = TAG) { "$action taskId=$taskId completed=$completed" }
                 if (taskId > 0) {
                     lifecycleScope.launch(NonCancellable) {
-                        taskCompleter.setComplete(taskId, completed)
-                        TasksWidget.renderAndUpdate(applicationContext, widgetId)
+                        val widgetPreferences = WidgetPreferences(tasksPreferences, widgetId)
+                        val armed = TasksWidget.armedConfirmations[widgetId]
+                        if (completed && widgetPreferences.completionGuard && armed != taskId) {
+                            // W2 completion guard, first tap: arm and re-render so the row
+                            // shows its green "Complete" chip. A second tap completes; if
+                            // nothing happens within the window the chip reverts by itself.
+                            // Un-completing is never guarded (it is the less destructive way).
+                            TasksWidget.armedConfirmations[widgetId] = taskId
+                            TasksWidget.renderAndUpdate(applicationContext, widgetId)
+                            TasksWidget.widgetScope.launch {
+                                kotlinx.coroutines.delay(TasksWidget.CONFIRM_TIMEOUT_MS)
+                                if (TasksWidget.armedConfirmations[widgetId] == taskId) {
+                                    TasksWidget.armedConfirmations.remove(widgetId)
+                                    TasksWidget.renderAndUpdate(applicationContext, widgetId)
+                                }
+                            }
+                        } else {
+                            TasksWidget.armedConfirmations.remove(widgetId)
+                            taskCompleter.setComplete(taskId, completed)
+                            TasksWidget.renderAndUpdate(applicationContext, widgetId)
+                        }
                     }
                 }
                 finish()

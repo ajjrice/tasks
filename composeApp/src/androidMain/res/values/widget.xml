@@ -11,6 +11,8 @@
   <color name="widget_white_100">#ffffffff</color>
   <color name="widget_grey_500">#9e9e9e</color>
   <color name="widget_overdue">#B00020</color>
+  <color name="widget_confirm_bg">#43A047</color>
+  <color name="widget_confirm_text">#FFFFFF</color>
   <color name="widget_background_light">#FFFFFFFF</color>
   <color name="widget_background_dark">#FF303030</color>
   <color name="widget_ripple">#33888888</color>
@@ -22,6 +24,7 @@
   <dimen name="widget_chip_icon_size">18dp</dimen>
 
   <string name="widget_view_more_tasks">View more tasks</string>
+  <string name="widget_mark_complete">Complete</string>
   <string name="widget_action_create_new_task">Create new task</string>
   <string name="widget_settings">Widget settings</string>
   <string name="widget_app_name">Tasks</string>

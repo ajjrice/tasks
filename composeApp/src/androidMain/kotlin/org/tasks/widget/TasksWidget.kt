@@ -71,6 +71,19 @@ class TasksWidget : AppWidgetProvider() {
 
     companion object {
         private const val TAG = "TasksWidget"
+
+        /**
+         * W2 completion guard: widget id -> task whose checkbox tap only *armed*
+         * the confirmation. In-memory on purpose — an app restart dropping the
+         * pending confirmation is exactly the safety we want. The armed row renders
+         * a green "Complete" chip; a second tap completes; [CONFIRM_TIMEOUT_MS]
+         * later it reverts by itself.
+         */
+        internal val armedConfirmations = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+        internal val widgetScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        internal const val CONFIRM_TIMEOUT_MS = 8_000L
         private const val COMPACT_MAX = 275
         private val FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
 
@@ -175,6 +188,7 @@ class TasksWidget : AppWidgetProvider() {
                 taskDao = get().get(),
                 chipProvider = WidgetChipProvider(context, get().get()),
                 headerFormatter = get().get(),
+                armedTaskId = armedConfirmations[id],
             )
             val items = builder.buildItems()
             RemoteViewsCompat.setRemoteAdapter(
@@ -226,7 +240,7 @@ class TasksWidget : AppWidgetProvider() {
                 vPad = vPad,
                 hPad = hPad,
                 dark = settings.isDark,
-                onClick = getOpenAppIntent(context, "widget_settings", id),
+                onClick = getSettingsIntent(context, id),
             )
             setupButton(
                 viewId = R.id.widget_button,
@@ -283,6 +297,20 @@ class TasksWidget : AppWidgetProvider() {
             val intent = Intent(context, MainActivity::class.java)
             intent.flags = FLAGS
             intent.action = action
+            return PendingIntent.getActivity(
+                context,
+                widgetId,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+
+        /** Gear tap: MainActivity forwards the widget id to the in-app settings pane. */
+        private fun getSettingsIntent(context: Context, widgetId: Int): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_WIDGET_SETTINGS, widgetId)
+            intent.flags = FLAGS
+            intent.action = "widget_settings"
             return PendingIntent.getActivity(
                 context,
                 widgetId,

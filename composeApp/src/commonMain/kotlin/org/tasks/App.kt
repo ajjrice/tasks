@@ -241,6 +241,7 @@ import org.tasks.compose.pricing.cardPortalLauncher
 import org.tasks.compose.pricing.rememberPaywallSatisfied
 import org.tasks.compose.pricing.unlocksFeature
 import org.tasks.compose.filters.FilterSettingsScreen
+import org.tasks.compose.widget.WidgetSettingsSheet
 import org.tasks.compose.filters.NewFilterTemplateDialog
 import org.tasks.compose.settings.CaldavAccountSettingsDetail
 import org.tasks.compose.accounts.SignInErrorDialog
@@ -985,6 +986,21 @@ fun App(
                         navigateToNewTask(filterCodec.decode(encoded))
                     }
                     .launchIn(this)
+            }
+
+            // Widget gear tap (W2): open the widget's settings pane over the app.
+            var widgetSettingsId by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(widgetRequests) {
+                widgetRequests.settings
+                    .onEach { widgetSettingsId = it }
+                    .launchIn(this)
+            }
+            widgetSettingsId?.let { id ->
+                WidgetSettingsSheet(
+                    widgetId = id,
+                    filters = drawerState?.drawerItems?.toList() ?: emptyList(),
+                    onDismiss = { widgetSettingsId = null },
+                )
             }
 
             val onMenuClick: () -> Unit = {

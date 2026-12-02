@@ -120,4 +120,28 @@
     android:background="@color/widget_black_12"
     tools:ignore="ContentDescription" />
 
+  <!-- W2 completion guard: shown over the row-end while a completion tap is armed. -->
+  <TextView
+    android:id="@+id/widget_confirm"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_alignParentEnd="true"
+    android:layout_centerVertical="true"
+    android:layout_marginEnd="@dimen/widget_padding"
+    android:background="@drawable/widget_confirm_bg"
+    android:drawableStart="@drawable/ic_outline_check_box_24px"
+    android:drawableTint="@color/widget_confirm_text"
+    android:drawablePadding="4dp"
+    android:gravity="center_vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="6dp"
+    android:singleLine="true"
+    android:text="@string/widget_mark_complete"
+    android:textColor="@color/widget_confirm_text"
+    android:textSize="14sp"
+    android:visibility="gone"
+    tools:visibility="visible" />
+
 </RelativeLayout>

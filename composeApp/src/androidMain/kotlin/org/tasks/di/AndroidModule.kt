@@ -68,7 +68,7 @@ actual fun platformModule(): Module = module {
         )
     }
     single { VoiceOutputAssistant(androidContext()) }
-    single { org.tasks.widget.WidgetRefreshCoordinator(androidContext(), get(), get()) }
+    single { org.tasks.widget.WidgetRefreshCoordinator(androidContext(), get(), get(), get()) }
     single<Notifier> { get<AndroidNotifier>() }
     factory<TaskCleanup> { object : TaskCleanup {} }
     factory<Reporting> {
