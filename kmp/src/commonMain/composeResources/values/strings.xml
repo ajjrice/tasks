@@ -705,6 +705,9 @@
     <string name="notification_group_order_root">Project's own urgency</string>
     <string name="notification_snooze_urgency_title">Snoozed tasks first</string>
     <string name="notification_snooze_urgency_summary">A task you just snoozed leads the next alert round</string>
+    <string name="notification_separator_title">Between projects, say</string>
+    <string name="notification_separator_dialog_hint">Spoken aloud between unrelated items (not within a project). Leave empty for silence.</string>
+    <string name="notification_separator_none">Silence</string>
     <string name="ws_appearance">Appearance</string>
     <string name="ws_list">List</string>
     <string name="ws_change_list">Change list</string>

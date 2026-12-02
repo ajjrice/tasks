@@ -218,6 +218,24 @@ open class NotificationsViewModel(
         persist { appPreferences.setNotificationSnoozeUrgency(enabled) }
     }
 
+    var showSeparatorDialog by mutableStateOf(false)
+        private set
+
+    fun openSeparatorDialog() {
+        showSeparatorDialog = true
+    }
+
+    fun dismissSeparatorDialog() {
+        showSeparatorDialog = false
+    }
+
+    fun updateNotificationVoiceSeparator(value: String) {
+        val phrase = value.trim()
+        settings = settings.copy(notificationVoiceSeparator = phrase)
+        showSeparatorDialog = false
+        persist { appPreferences.setNotificationVoiceSeparator(phrase) }
+    }
+
     fun updateSwipeToSnooze(enabled: Boolean) {
         settings = settings.copy(swipeToSnoozeEnabled = enabled)
         persist { appPreferences.setSwipeToSnoozeEnabled(enabled) }

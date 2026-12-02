@@ -176,6 +176,10 @@ class AndroidNotifier(
             grouping = tasksPreferences.get(TasksPreferences.notificationGrouping, NotificationGrouping.DRILL_DOWN),
             groupOrder = tasksPreferences.get(TasksPreferences.notificationGroupOrder, NotificationGroupOrder.MOST_URGENT_MEMBER),
             snoozeUrgency = tasksPreferences.get(TasksPreferences.notificationSnoozeUrgency, true),
+            separator = tasksPreferences.get(
+                TasksPreferences.notificationVoiceSeparator,
+                DEFAULT_VOICE_SEPARATOR
+            ),
         )
         val orderingEntries = dueByTask.values.map { (entry, task) ->
             val root = task.treeRoot()
@@ -223,6 +227,7 @@ class AndroidNotifier(
             try {
                 manager.notify(entry.taskId.toInt(), builder.build())
                 handled += entry.taskId
+                slot.separator?.takeIf { it.isNotBlank() }?.let { spokenTitles += it }
                 slot.header?.takeIf { it.isNotBlank() }?.let { spokenTitles += it }
                 spokenTitles += title.orEmpty()
             } catch (e: SecurityException) {

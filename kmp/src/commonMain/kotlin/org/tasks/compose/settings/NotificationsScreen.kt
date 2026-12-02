@@ -2,6 +2,7 @@ package org.tasks.compose.settings
 
 import org.tasks.themes.TasksIcons
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,13 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -54,6 +63,9 @@ import tasks.kmp.generated.resources.notification_group_order_urgent
 import tasks.kmp.generated.resources.notification_order_overdue
 import tasks.kmp.generated.resources.notification_order_priority
 import tasks.kmp.generated.resources.notification_order_title
+import tasks.kmp.generated.resources.notification_separator_dialog_hint
+import tasks.kmp.generated.resources.notification_separator_none
+import tasks.kmp.generated.resources.notification_separator_title
 import tasks.kmp.generated.resources.notification_snooze_urgency_summary
 import tasks.kmp.generated.resources.notification_snooze_urgency_title
 import tasks.kmp.generated.resources.persistent_notifications
@@ -136,6 +148,7 @@ fun NotificationsScreen(
     notificationGrouping: Int,
     notificationGroupOrder: Int,
     notificationSnoozeUrgency: Boolean,
+    notificationVoiceSeparator: String,
     onTroubleshooting: () -> Unit,
     onBatteryOptimization: () -> Unit,
     onNotificationsEnabled: (Boolean) -> Unit,
@@ -157,6 +170,7 @@ fun NotificationsScreen(
     onNotificationGrouping: () -> Unit,
     onNotificationGroupOrder: () -> Unit,
     onNotificationSnoozeUrgency: (Boolean) -> Unit,
+    onNotificationVoiceSeparator: () -> Unit,
     bottomInsets: @Composable () -> Unit = {},
 ) {
     Column(
@@ -345,6 +359,7 @@ fun NotificationsScreen(
                 OrderingRow.GROUPING,
                 OrderingRow.GROUP_ORDER,
                 OrderingRow.SNOOZE,
+                OrderingRow.SEPARATOR,
             )
         ) { row ->
             when (row) {
@@ -385,6 +400,14 @@ fun NotificationsScreen(
                         summary = stringResource(Res.string.notification_snooze_urgency_summary),
                         checked = notificationSnoozeUrgency,
                         onCheckedChange = onNotificationSnoozeUrgency,
+                    )
+                OrderingRow.SEPARATOR ->
+                    PreferenceRow(
+                        title = stringResource(Res.string.notification_separator_title),
+                        summary = notificationVoiceSeparator.ifBlank {
+                            stringResource(Res.string.notification_separator_none)
+                        },
+                        onClick = onNotificationVoiceSeparator,
                     )
             }
         }
@@ -448,6 +471,7 @@ private enum class OrderingRow {
     GROUPING,
     GROUP_ORDER,
     SNOOZE,
+    SEPARATOR,
 }
 
 @Composable
@@ -466,6 +490,55 @@ private fun <T : Any> CardGroup(rows: List<T>, row: @Composable (T) -> Unit) {
         }
     }
     Spacer(modifier = Modifier.height(SettingsContentPadding))
+}
+
+@Composable
+fun VoiceSeparatorDialog(
+    initial: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.notification_separator_title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(Res.string.notification_separator_dialog_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline,
+                            RoundedCornerShape(4.dp),
+                        )
+                        .padding(12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draft) }) {
+                Text(stringResource(Res.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

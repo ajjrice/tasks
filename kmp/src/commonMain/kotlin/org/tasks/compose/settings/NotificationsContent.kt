@@ -28,6 +28,9 @@ import tasks.kmp.generated.resources.notification_grouping_title
 import tasks.kmp.generated.resources.notification_group_order_root
 import tasks.kmp.generated.resources.notification_group_order_title
 import tasks.kmp.generated.resources.notification_group_order_urgent
+import tasks.kmp.generated.resources.notification_separator_dialog_hint
+import tasks.kmp.generated.resources.notification_separator_none
+import tasks.kmp.generated.resources.notification_separator_title
 import tasks.kmp.generated.resources.notification_order_overdue
 import tasks.kmp.generated.resources.notification_order_priority
 import tasks.kmp.generated.resources.notification_order_title
@@ -88,6 +91,7 @@ fun NotificationsContent(
         notificationGrouping = settings.notificationGrouping,
         notificationGroupOrder = settings.notificationGroupOrder,
         notificationSnoozeUrgency = settings.notificationSnoozeUrgency,
+        notificationVoiceSeparator = settings.notificationVoiceSeparator,
         onTroubleshooting = { openUri(TasksUrls.NOTIFICATIONS) },
         onBatteryOptimization = { onBatteryOptimization?.invoke() },
         onNotificationsEnabled = { viewModel.updateNotificationsEnabled(it) },
@@ -109,6 +113,7 @@ fun NotificationsContent(
         onNotificationGrouping = { viewModel.openOrderingDialog(OrderingDialog.GROUPING) },
         onNotificationGroupOrder = { viewModel.openOrderingDialog(OrderingDialog.GROUP_ORDER) },
         onNotificationSnoozeUrgency = { viewModel.updateNotificationSnoozeUrgency(it) },
+        onNotificationVoiceSeparator = { viewModel.openSeparatorDialog() },
         bottomInsets = bottomInsets,
     )
 
@@ -152,6 +157,14 @@ fun NotificationsContent(
             onDismiss = { viewModel.dismissOrderingDialog() },
         )
         null -> Unit
+    }
+
+    if (viewModel.showSeparatorDialog) {
+        VoiceSeparatorDialog(
+            initial = settings.notificationVoiceSeparator,
+            onSave = { viewModel.updateNotificationVoiceSeparator(it) },
+            onDismiss = { viewModel.dismissSeparatorDialog() },
+        )
     }
 
     if (viewModel.showSnoozeDialog) {

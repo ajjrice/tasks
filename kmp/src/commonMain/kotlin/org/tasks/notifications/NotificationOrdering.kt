@@ -34,11 +34,17 @@ object NotificationGroupOrder {
     const val GROUP_ROOT = 1
 }
 
+/** Default spoken interstitial between unrelated items (blocks). */
+const val DEFAULT_VOICE_SEPARATOR = "and then..."
+
 data class OrderingPreferences(
     val order: Int = NotificationOrder.OVERDUE_FIRST,
     val grouping: Int = NotificationGrouping.DRILL_DOWN,
     val groupOrder: Int = NotificationGroupOrder.MOST_URGENT_MEMBER,
     val snoozeUrgency: Boolean = true,
+    /** Free-text spoken interstitial emitted before each block after the first
+     *  (and between every item when grouping is off). Blank = silent transitions. */
+    val separator: String = DEFAULT_VOICE_SEPARATOR,
 )
 
 /**
@@ -63,12 +69,15 @@ data class OrderingEntry(
     val alarmTime: Long,
 )
 
-/** A presentation slot: the task to present, plus a voice-only context header to
- *  read immediately before it (null = none). Headers are synthesized for a
- *  drill-down block whose context root is not itself due. */
+/** A presentation slot: the task to present, plus voice-only utterances to read
+ *  immediately before it. [separator] is the interstitial marking the transition
+ *  from an unrelated previous item; [header] is the synthesized context title for
+ *  a drill-down block whose context root is not itself due. Never notification
+ *  rows — voice only. */
 data class OrderedEntry(
     val taskId: Long,
     val header: String?,
+    val separator: String? = null,
 )
 
 class NotificationOrdering(private val prefs: OrderingPreferences) {
@@ -101,8 +110,14 @@ class NotificationOrdering(private val prefs: OrderingPreferences) {
      */
     fun order(entries: List<OrderingEntry>): List<OrderedEntry> = when {
         entries.isEmpty() -> emptyList()
-        prefs.grouping != NotificationGrouping.DRILL_DOWN ->
-            entries.sortedWith(entryComparator).map { OrderedEntry(it.taskId, null) }
+        prefs.grouping != NotificationGrouping.DRILL_DOWN -> {
+            // Flat: every item is an unrelated item — separator between each.
+            val gap = prefs.separator.takeIf { it.isNotBlank() }
+            entries.sortedWith(entryComparator)
+                .mapIndexed { index, entry ->
+                    OrderedEntry(entry.taskId, null, gap.takeIf { index > 0 })
+                }
+        }
         else -> orderGrouped(entries)
     }
 
@@ -132,7 +147,8 @@ class NotificationOrdering(private val prefs: OrderingPreferences) {
                 entryComparator.compare(a.best, b.best).takeIf { it != 0 }
                     ?: a.root.compareTo(b.root)
             }
-            .flatMap { block -> present(block) }
+            .mapIndexed { index, block -> present(block, if (index > 0) gap else null) }
+            .flatten()
     }
 
     private val byDepthThenComparator: Comparator<OrderingEntry> =
@@ -142,13 +158,15 @@ class NotificationOrdering(private val prefs: OrderingPreferences) {
     // this form; small extension keeps the comparator above readable.
     private fun Comparator<OrderingEntry>.rankOf(entry: OrderingEntry): Long = rank(entry)
 
+    private val gap: String? get() = prefs.separator.takeIf { it.isNotBlank() }
+
     private data class Block(
         val root: Long,
         val members: List<OrderingEntry>,
         val best: OrderingEntry,
     )
 
-    private fun present(block: Block): List<OrderedEntry> {
+    private fun present(block: Block, separator: String?): List<OrderedEntry> {
         // Voice-only header: the block root's title when the root is not itself one
         // of the due entries (a project with no alarm of its own). A block whose
         // root IS due reads the root normally — no duplicate. Blank titles skipped.
@@ -159,7 +177,11 @@ class NotificationOrdering(private val prefs: OrderingPreferences) {
             null
         }
         return block.members.mapIndexed { index, entry ->
-            OrderedEntry(entry.taskId, if (index == 0) header else null)
+            OrderedEntry(
+                entry.taskId,
+                header = if (index == 0) header else null,
+                separator = if (index == 0) separator else null,
+            )
         }
     }
 }

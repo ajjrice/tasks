@@ -155,4 +155,38 @@ class NotificationOrderingTest {
         assertEquals(listOf(1L, 2L), ids(out))
         assertEquals(listOf(null, null), out.map { it.header })
     }
+
+    @Test
+    fun `separator prefixes every item when grouping is off`() {
+        val ordering = NotificationOrdering(
+            OrderingPreferences(grouping = NotificationGrouping.OFF, separator = "and then..."),
+        )
+        val out = ordering.order(listOf(entry(1, dueDate = 1), entry(2, dueDate = 2)))
+        assertEquals(listOf(null, "and then..."), out.map { it.separator })
+    }
+
+    @Test
+    fun `separator prefixes each block after the first but never its first block`() {
+        val ordering = NotificationOrdering(OrderingPreferences(separator = "next up"))
+        val out = ordering.order(
+            listOf(
+                entry(1, root = 10, depth = 1, rootTitle = "Kitchen", dueDate = 1),
+                entry(2, root = 20, depth = 1, rootTitle = "Garden", dueDate = 2),
+                entry(3, root = 20, depth = 1, rootTitle = "Garden", dueDate = 3),
+            ),
+        )
+        // Block 1 (Kitchen): no separator on its lead. Block 2 (Garden): separator
+        // on its lead only, never on the intra-block second member.
+        assertEquals(listOf(1L, 2L, 3L), ids(out))
+        assertEquals(listOf(null, "next up", null), out.map { it.separator })
+    }
+
+    @Test
+    fun `empty separator disables all voice gaps`() {
+        val ordering = NotificationOrdering(
+            OrderingPreferences(grouping = NotificationGrouping.OFF, separator = ""),
+        )
+        val out = ordering.order(listOf(entry(1, dueDate = 1), entry(2, dueDate = 2)))
+        assertEquals(listOf(null, null), out.map { it.separator })
+    }
 }

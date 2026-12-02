@@ -11,6 +11,7 @@ import org.tasks.kmp.org.tasks.themes.ColorProvider
 import org.tasks.themes.BaseTheme
 import org.tasks.data.entity.Alarm
 import org.tasks.data.entity.Task
+import org.tasks.notifications.DEFAULT_VOICE_SEPARATOR
 import org.tasks.notifications.NotificationGroupOrder
 import org.tasks.notifications.NotificationGrouping
 import org.tasks.notifications.NotificationOrder
@@ -71,6 +72,7 @@ data class NotificationSettings(
     val notificationGrouping: Int = NotificationGrouping.DRILL_DOWN,
     val notificationGroupOrder: Int = NotificationGroupOrder.MOST_URGENT_MEMBER,
     val notificationSnoozeUrgency: Boolean = true,
+    val notificationVoiceSeparator: String = DEFAULT_VOICE_SEPARATOR,
     val swipeToSnoozeEnabled: Boolean = false,
     val swipeToSnoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val defaultRemindersEnabled: Boolean = true,
@@ -225,6 +227,7 @@ interface AppPreferences {
     suspend fun setNotificationGrouping(value: Int) = Unit
     suspend fun setNotificationGroupOrder(value: Int) = Unit
     suspend fun setNotificationSnoozeUrgency(value: Boolean) = Unit
+    suspend fun setNotificationVoiceSeparator(value: String) = Unit
 
     suspend fun setSwipeToSnoozeEnabled(value: Boolean)
     suspend fun setSwipeToSnoozeMinutes(value: Int)
