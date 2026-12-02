@@ -88,7 +88,7 @@ class EditScreenCustomizationScreenTest {
         }
         assertFalse(viewModel.visibleSections.value.contains(EditScreenSection.TAGS))
         // The row itself stays in the list, merely switched off.
-        assertEquals(9, viewModel.state.value.sections.size)
+        assertEquals(EditScreenSection.entries.size, viewModel.state.value.sections.size)
         assertEquals(
             false,
             viewModel.state.value.sections.single { it.section == EditScreenSection.TAGS }.enabled,

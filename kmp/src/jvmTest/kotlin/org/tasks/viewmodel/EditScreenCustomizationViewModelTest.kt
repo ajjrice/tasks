@@ -79,7 +79,7 @@ class EditScreenCustomizationViewModelTest {
         val vm = EditScreenCustomizationViewModel(preferences)
         vm.setEnabled(EditScreenSection.DESCRIPTION.name, enabled = false)
         val state = vm.state.value
-        assertEquals(9, state.sections.size)
+        assertEquals(EditScreenSection.entries.size, state.sections.size)
         assertEquals(false, state.sections.single { it.section == EditScreenSection.DESCRIPTION }.enabled)
         assertFalse(vm.visibleSections.value.contains(EditScreenSection.DESCRIPTION))
         assertTrue(vm.isCustomized())
@@ -111,12 +111,12 @@ class EditScreenCustomizationViewModelTest {
         }
         val vm = EditScreenCustomizationViewModel(preferences)
         val sections = vm.state.value.sections
-        assertEquals(9, sections.size)
+        assertEquals(EditScreenSection.entries.size, sections.size)
         assertTrue(sections.none { it.section.name == "REMOVED_SECTION" })
         assertEquals(EditScreenSection.TAGS, sections.first().section)
         assertEquals(false, sections.first().enabled)
         // The newest section is appended, enabled.
-        assertEquals(EditScreenSection.SUBTASKS, sections.last().section)
+        assertEquals(EditScreenSection.entries.last(), sections.last().section)
         assertTrue(sections.last().enabled)
     }
 
