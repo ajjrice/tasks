@@ -207,8 +207,9 @@ internal class TasksWidgetBuilder(
                 }
                 removeAllViews(R.id.chips)
                 if (settings.showSubtaskChips && taskContainer.hasChildren()) {
+                    // Title line, right-justified — matches the main app's TaskRow.
                     val chip = chipProvider.getSubtaskChip(taskContainer)
-                    addView(R.id.chips, chip)
+                    addView(R.id.widget_subtask_container, chip)
                     setOnClickFillInIntent(
                         R.id.chip,
                         Intent(WidgetClickActivity.TOGGLE_SUBTASKS)
