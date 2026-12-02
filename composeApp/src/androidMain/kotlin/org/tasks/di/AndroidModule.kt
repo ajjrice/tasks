@@ -62,6 +62,7 @@ actual fun platformModule(): Module = module {
             alarmService = { get() },
             notificationDao = get(),
             taskDao = get(),
+            tasksPreferences = get(),
         )
     }
     single<Notifier> { get<AndroidNotifier>() }

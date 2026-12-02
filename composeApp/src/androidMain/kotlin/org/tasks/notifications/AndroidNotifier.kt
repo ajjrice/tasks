@@ -17,6 +17,7 @@ import org.tasks.MainActivity
 import org.tasks.data.dao.NotificationDao
 import org.tasks.data.dao.TaskDao
 import org.tasks.data.entity.Notification
+import org.tasks.preferences.TasksPreferences
 import org.tasks.service.UpgradeState
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
 
@@ -43,6 +44,7 @@ class AndroidNotifier(
     private val alarmService: () -> AlarmService,
     private val notificationDao: NotificationDao,
     private val taskDao: TaskDao,
+    private val tasksPreferences: TasksPreferences,
 ) : Notifier {
 
     private val notificationManager: NotificationManager =
@@ -119,6 +121,11 @@ class AndroidNotifier(
      */
     suspend fun triggerPass() {
         createChannels()
+        if (!tasksPreferences.get(TasksPreferences.notificationsEnabled, true)) {
+            // Master switch off: stand down the alarm entirely.
+            scheduleAlarm(0L)
+            return
+        }
         val next = alarmService().triggerAlarms { due -> present(due) }
         scheduleAlarm(next)
     }
@@ -138,6 +145,7 @@ class AndroidNotifier(
                 return@forEach
             }
             val title = task.title
+            val persistent = tasksPreferences.get(TasksPreferences.persistentNotifications, true)
             val contentIntent = PendingIntent.getActivity(
                 context,
                 entry.taskId.toInt(),
@@ -154,9 +162,12 @@ class AndroidNotifier(
                 .setWhen(entry.timestamp)
                 .setShowWhen(true)
                 .setTicker(title)
-                // Stay in the shade until the user dismisses it or the task is
-                // completed/deleted (TaskSaver cancels through Notifier.cancel).
-                .setOngoing(true)
+                // Honour the shared "Persistent notifications" preference:
+                // ongoing = stays in the shade until dismissed or the task is
+                // completed/deleted (TaskSaver cancels through Notifier.cancel);
+                // non-ongoing = plain notification that auto-clears on tap.
+                .setOngoing(persistent)
+                .setAutoCancel(!persistent)
                 .setOnlyAlertOnce(false)
                 .setContentIntent(contentIntent)
             try {

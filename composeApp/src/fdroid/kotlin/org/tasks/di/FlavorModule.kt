@@ -27,9 +27,15 @@ val flavorModule = module {
             supportsEteSync = true,
             supportsOpenTasks = true,
             supportsMicrosoft = true,
-            supportsNotifications = false,
-            supportsNotificationTroubleshooting = false,
-            supportsSystemNotificationSettings = false,
+            // Android reminder delivery is implemented in composeApp androidMain
+            // (AndroidNotifier + AlarmService); expose the settings pane and only
+            // the switches this build actually backs (master enable, persistent,
+            // quiet hours, default reminders, system channel settings).
+            supportsNotifications = true,
+            showNotificationsEnabledSwitch = true,
+            supportsOngoingNotifications = true,
+            supportsNotificationTroubleshooting = true,
+            supportsSystemNotificationSettings = true,
         )
     }
     single<QrScanner> { object : QrScanner { override suspend fun scan(): String? = null } }
