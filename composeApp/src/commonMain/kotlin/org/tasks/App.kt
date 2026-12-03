@@ -1704,6 +1704,10 @@ fun App(
                                 cloudSignInSource = source
                             },
                             onSubscribedClick = { showManageSheet = true },
+                            onOpenTrashList = { filter ->
+                                taskListViewModel?.setFilter(filter)
+                                backStack.removeLastOrNull()
+                            },
                         )
                         if (showManageSheet) {
                             val provider = subscriptionInfo?.provider
@@ -4208,6 +4212,7 @@ private fun SettingsScreen(
     onMigrateToCloud: () -> Unit = {},
     onSignInClick: (String) -> Unit = {},
     onSubscribedClick: () -> Unit = {},
+    onOpenTrashList: (org.tasks.filters.CaldavFilter) -> Unit = {},
 ) {
     val viewModel = koinViewModel<MainSettingsViewModel>()
     val proCardViewModel = koinViewModel<ProCardViewModel>()
@@ -4457,6 +4462,14 @@ private fun SettingsScreen(
                             onNavigateBack = {
                                 scope.launch { navigator.navigateBack() }
                             },
+                        )
+                    }
+                    is org.tasks.compose.settings.SettingsDestination.Backups -> {
+                        org.tasks.compose.settings.BackupsDetail(
+                            onNavigateBack = {
+                                scope.launch { navigator.navigateBack() }
+                            },
+                            onOpenTrashList = onOpenTrashList,
                         )
                     }
                     is org.tasks.compose.settings.SettingsDestination.TaskList -> {

@@ -13,6 +13,7 @@ enum class CancelReason {
     REMOTE_DELETION,
     SNOOZE,
     STALE,
+    TRASH,
     TIMER,
     EVICTED,
 

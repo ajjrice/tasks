@@ -23,6 +23,9 @@ class TaskDeleter(
     private val vtodoCache: VtodoCache,
     private val tasksPreferences: TasksPreferences,
     private val taskCleanup: TaskCleanup,
+    // Null in unit tests and the legacy Android app: deletes then behave
+    // exactly as before (staged hard delete).
+    private val trashService: TrashService? = null,
 ) {
 
     suspend fun markMoved(taskIds: List<Long>) {
@@ -33,9 +36,17 @@ class TaskDeleter(
     suspend fun markDeleted(item: Task) = markDeleted(listOf(item.id))
 
     suspend fun markDeleted(taskIds: List<Long>): List<Task> = withContext(NonCancellable) {
-        val ids = taskIds
+        // Trash routing (spec D5): remote roots move to the account's trash
+        // list; leftovers (local lists, already-trashed, unreachable servers)
+        // still take the classic staged-delete path below.
+        val trashed = trashService?.interceptDelete(taskIds)
+        val leftover = trashed?.remainingRootIds ?: taskIds
+        if (leftover.isEmpty()) {
+            return@withContext trashed!!.trashed
+        }
+        val ids = leftover
             .toSet()
-            .plus(taskIds.chunkedMap(taskDao::getChildren))
+            .plus(leftover.chunkedMap(taskDao::getChildren))
             .let { taskDao.fetch(it.toList()) }
             .filterNot { it.readOnly }
             .map { it.id }
@@ -45,7 +56,7 @@ class TaskDeleter(
             cleanup = { taskCleanup.cleanup(it) }
         )
         refreshBroadcaster.broadcastRefresh()
-        taskDao.fetch(ids)
+        taskDao.fetch(ids) + (trashed?.trashed ?: emptyList())
     }
 
     suspend fun delete(task: Task) = delete(task.id)

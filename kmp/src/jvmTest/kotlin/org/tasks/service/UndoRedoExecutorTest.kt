@@ -42,6 +42,7 @@ class UndoRedoExecutorTest : DatabaseTest() {
         taskSaver = taskSaver,
         taskMover = mock(),
         caldavDao = db.caldavDao(),
+        trashService = mock(),
     )
 
     private suspend fun newTask(title: String, parent: Long = 0, completedAt: Long = 0): Task {

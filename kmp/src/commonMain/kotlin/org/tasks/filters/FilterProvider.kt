@@ -25,6 +25,7 @@ import org.tasks.resources.getString
 import org.tasks.themes.TasksIcons
 import org.tasks.preferences.TasksPreferences
 import org.tasks.preferences.TasksPreferences.Companion.showDebugFilters
+import org.tasks.service.TrashService
 import org.tasks.preferences.TasksPreferences.Companion.collapseDebug
 import org.tasks.preferences.TasksPreferences.Companion.collapseFilters
 import org.tasks.preferences.TasksPreferences.Companion.collapsePlaces
@@ -268,8 +269,15 @@ class FilterProvider(
         subtitle: StringResource? = null,
     ): List<FilterListItem> {
         val collapsed = !forceExpand && account.isCollapsed
+        // Trash is invisible to the list surfaces (spec D5): drawer, pickers,
+        // widget and wear all render through this funnel. Custom-filter list
+        // conditions and search still reach it by design (Alex 2026-12-03).
+        val trashUuid = account.uuid
+            ?.let { tasksPreferences.get(TrashService.trashListKey(it), "") }
+            ?: ""
         val children = caldavDao
             .getCaldavFilters(account.uuid!!)
+            .filterNot { trashUuid.isNotEmpty() && it.caldavCalendar.uuid == trashUuid }
             .map {
                 CaldavFilter(
                     calendar = it.caldavCalendar,

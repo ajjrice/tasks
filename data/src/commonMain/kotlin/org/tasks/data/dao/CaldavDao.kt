@@ -324,6 +324,8 @@ WHERE cd_task IN (:tasks)
     @Query("SELECT cd_task FROM caldav_tasks WHERE cd_calendar = :calendar AND cd_deleted = 0")
     internal abstract suspend fun getTaskIdsByCalendar(calendar: String): List<Long>
 
+    suspend fun taskIdsByCalendar(calendar: String): List<Long> = getTaskIdsByCalendar(calendar)
+
     @Transaction
     open suspend fun markCalendarDirty(calendar: String) {
         database.dirtyDao().setDirty(getTaskIdsByCalendar(calendar))
@@ -403,6 +405,9 @@ SELECT EXISTS(SELECT 1
 
     @Query("SELECT * FROM caldav_lists WHERE cdl_uuid = :uuid LIMIT 1")
     abstract suspend fun getCalendar(uuid: String): CaldavCalendar?
+
+    @Query("SELECT cd_calendar FROM caldav_tasks WHERE cd_task = :task AND cd_deleted = 0 LIMIT 1")
+    abstract suspend fun getCalendarUuidForTask(task: Long): String?
 
     @Query("SELECT cd_object FROM caldav_tasks INNER JOIN task_dirty ON cd_id = task_dirty.caldav_task_id WHERE cd_calendar = :calendar AND cd_deleted = 0 AND task_dirty.synced_version > 0")
     abstract suspend fun getRemoteObjects(calendar: String): List<String>

@@ -133,6 +133,17 @@
     <string name="undo_applied">Undone: %1$s</string>
     <string name="redo_applied">Redone: %1$s</string>
     <string name="undo_no_longer_possible">This can no longer be undone</string>
+    <string name="trash_section">Trash</string>
+    <string name="trash_enable_title">Move deleted tasks to trash</string>
+    <string name="trash_enable_summary">Deletes move tasks to a hidden list on your server instead of removing them, so they can be restored even after syncing</string>
+    <string name="trash_list_name_title">Trash list name</string>
+    <string name="trash_list_name_summary">Created on each server the first time a task is trashed</string>
+    <string name="trash_open_summary">%1$d items on %2$s</string>
+    <string name="trash_purge_title">Purge trashed items</string>
+    <string name="trash_purge_summary">Permanently delete items older than %1$d days</string>
+    <string name="trash_purge_confirm_message">%1$d items older than %2$d days will be permanently deleted. This cannot be undone.</string>
+    <string name="trash_purge_empty_message">No trashed items older than %1$d days</string>
+    <string name="trash_days">%1$d days</string>
     <string name="sort_not_available">Not available for tags, filters, or places</string>
     <string name="none">None</string>
     <string name="show_more">Show more</string>

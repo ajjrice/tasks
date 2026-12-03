@@ -59,6 +59,14 @@ WHERE tasks._id = :taskId
     @Query("DELETE FROM alarms WHERE _id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
+    /**
+     * Park (or restore) a task's alarms without losing them: trashing shifts
+     * times far into the future, restoring shifts the same delta back. Rows
+     * and ids survive, so no recompute from reminder settings is needed.
+     */
+    @Query("UPDATE alarms SET time = time + :delta WHERE task IN (:taskIds)")
+    suspend fun shiftTimes(taskIds: List<Long>, delta: Long)
+
     @Delete
     suspend fun delete(alarm: Alarm)
 

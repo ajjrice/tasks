@@ -36,6 +36,7 @@ class UndoRedoExecutor(
     private val taskSaver: TaskSaver,
     private val taskMover: TaskMover,
     private val caldavDao: CaldavDao,
+    private val trashService: TrashService,
 ) {
     private val mutex = Mutex()
 
@@ -74,7 +75,8 @@ class UndoRedoExecutor(
     private suspend fun applyUndo(step: UndoStep) {
         when (val action = step.action) {
             is UndoAction.Completion -> undoCompletion(step, action)
-            is UndoAction.Restore -> moveRestorable(step, action.taskIds, action.originListUuid, action.originParent)
+            is UndoAction.Restore ->
+                moveRestorable(step, action.taskIds, action.originListUuid, action.originParent, silenceAlarms = false)
         }
     }
 
@@ -133,7 +135,8 @@ class UndoRedoExecutor(
     private suspend fun applyRedo(step: UndoStep) {
         when (val action = step.action) {
             is UndoAction.Completion -> redoCompletion(step, action)
-            is UndoAction.Restore -> moveRestorable(step, action.taskIds, action.trashListUuid, 0L)
+            is UndoAction.Restore ->
+                moveRestorable(step, action.taskIds, action.trashListUuid, 0L, silenceAlarms = true)
         }
     }
 
@@ -171,7 +174,13 @@ class UndoRedoExecutor(
 
     // region trash restores
 
-    private suspend fun moveRestorable(step: UndoStep, taskIds: List<Long>, listUuid: String, parent: Long) {
+    private suspend fun moveRestorable(
+        step: UndoStep,
+        taskIds: List<Long>,
+        listUuid: String,
+        parent: Long,
+        silenceAlarms: Boolean,
+    ) {
         if (taskDao.fetch(taskIds).isEmpty()) {
             store.markInvalid(step.id)
             return
@@ -183,6 +192,8 @@ class UndoRedoExecutor(
             return
         }
         taskMover.move(taskIds, CaldavFilter(calendar = calendar, account = account), parent)
+        val subtree = taskIds + taskDao.getChildren(taskIds)
+        trashService.silenceAlarms(subtree.distinct(), forward = silenceAlarms)
     }
 
     // endregion

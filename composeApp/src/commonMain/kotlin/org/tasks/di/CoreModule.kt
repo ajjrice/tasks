@@ -110,6 +110,7 @@ import org.tasks.reminders.ReminderControlSetViewModel
 import org.tasks.repeats.CustomRecurrenceViewModel
 import org.tasks.repeats.RepeatRuleToString
 import org.tasks.service.TaskCompleter
+import org.tasks.service.TrashService
 import org.tasks.service.UndoRedoExecutor
 import org.tasks.service.UndoRedoStore
 import org.tasks.service.TaskDeleter
@@ -459,6 +460,9 @@ val coreModule: Module = module {
     factoryOf(::AlarmService)
     factory { RepeatTaskHelper(get(), get(), get()) }
     single { UndoRedoStore() }
+    // Trailing lambda = lazy TaskMover: TaskMover -> TaskDeleter -> TrashService
+    // -> TaskMover would otherwise be a constructor cycle.
+    single { TrashService(get(), get(), get(), get(), get(), get(), get(), { get() }, { get() }) }
     factoryOf(::UndoRedoExecutor)
     factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factoryOf(::TimerPlugin)
