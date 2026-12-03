@@ -60,7 +60,6 @@ import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -145,6 +144,7 @@ import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.savedstate.serialization.SavedStateConfiguration
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -3383,7 +3383,10 @@ private fun TaskListPane(
                     )
                 },
                 actions = {
-                    SmallFloatingActionButton(
+                    // Flat glyph matching SettingsMenuButton beside it (Alex: no FAB chrome on
+                    // top-bar tools). IconButton's own clickable only handles tap — the sync
+                    // button has no long-press/context action, so no gesture layering here.
+                    IconButton(
                         onClick = { if (!state.syncOngoing) syncNow() },
                         modifier = Modifier.padding(end = 8.dp),
                     ) {
