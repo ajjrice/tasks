@@ -3,21 +3,23 @@ package org.tasks.compose.tasklist
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.tasks.compose.components.SymbolIcon
@@ -38,6 +40,10 @@ import tasks.kmp.generated.resources.expand_to_level_3
  *
  * Deliberately not a toggle: lists already remember per-row expansion state, so the control
  * only ever applies a bulk one-off action.
+ *
+ * Visual: a flat top-bar glyph like [org.tasks.compose.settings.SettingsMenuButton] — no FAB
+ * chrome; the icon carries the bar's content colour (Alex: top-bar tools should read as plain
+ * glyphs on the bar background, matching the edit-pane controls).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -49,13 +55,13 @@ fun SubtaskFoldMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        SmallFloatingActionButton(
-            onClick = { onCollapseAll() },
+        // Flat clickable glyph. combinedClickable must be the sole gesture owner on this node:
+        // layering it over a FAB/IconButton's own clickable cancels the long-press on touch
+        // (Android ambiguous-gesture conflict — tap won, long-press silently did nothing).
+        Box(
             modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .combinedClickable(
-                    // The layered combinedClickable consumes the tap before the FAB's own
-                    // clickable sees it, so the default action lives here (the FAB onClick
-                    // below is inert but required by the signature).
                     onClick = onCollapseAll,
                     onLongClick = { expanded = true },
                 )
@@ -76,6 +82,7 @@ fun SubtaskFoldMenuButton(
                         }
                     }
                 },
+            contentAlignment = Alignment.Center,
         ) {
             SymbolIcon(
                 TasksIcons.COLLAPSE_ALL,
