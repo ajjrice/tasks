@@ -26,7 +26,9 @@ import org.tasks.extensions.setRipple
 import org.tasks.filters.Filter
 import org.tasks.filters.FilterPreferenceCodec
 import org.tasks.filters.MyTasksFilter
+import org.tasks.filters.key
 import org.tasks.kmp.org.tasks.themes.ColorProvider
+import org.tasks.preferences.QueryPreferences
 import org.tasks.preferences.TasksPreferences
 import org.tasks.service.UpgradeState
 import org.tasks.themes.BaseTheme
@@ -157,6 +159,14 @@ class TasksWidget : AppWidgetProvider() {
                 widgetPreferences.setCompact(true)
             }
             val filter = resolveFilter(tasksPreferences, widgetPreferences.filterId)
+            // "Follow app settings" wiring: the widget's QueryPreferences delegate to
+            // the app's own sort/group/visibility prefs (per-filter when the app has
+            // per-list sort enabled, else global) while the widget flag is on.
+            widgetPreferences.attachAppSort(
+                global = get().get<QueryPreferences>(),
+                perListSortEnabled = tasksPreferences.get(TasksPreferences.taskListPerListSort, false),
+            )
+            widgetPreferences.attachFilter(filter.key())
             Logger.d(tag = TAG) { "createWidget id=$id filter=$filter" }
 
             val remoteViews = RemoteViews(context.packageName, R.layout.scrollable_widget).apply {

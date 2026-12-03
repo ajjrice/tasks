@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.todoroo.astrid.core.SortHelper
 import kotlinx.coroutines.runBlocking
+import org.tasks.preferences.FilterPreferences
 import org.tasks.preferences.QueryPreferences
 import org.tasks.preferences.TasksPreferences
 
@@ -59,24 +60,204 @@ class WidgetPreferences(
     }
 
     // ---- QueryPreferences (per-widget sort/group state) ------------------
+    //
+    // "Follow app settings" mode: when follow_app_sort is on (the default) and the
+    // consumer wired an app preferences source via attachAppSort/attachFilter, every
+    // sort/group/visibility read delegates to the app's own QueryPreferences - the
+    // per-filter overrides when per-list sort is enabled, else the global ones - so
+    // the widget mirrors exactly how the list looks in the app. With the flag off
+    // (or before wiring, e.g. a consumer that never renders a list) the widget's own
+    // widget_<id>_* keys below are used, exactly as before.
 
-    override var sortMode: Int by pref(intKeys("sort_mode"), SortHelper.SORT_DUE)
-    override var groupMode: Int by pref(intKeys("group_mode"), SortHelper.SORT_DUE)
-    override var completedMode: Int by pref(intKeys("completed_mode"), SortHelper.SORT_AUTO)
-    override var subtaskMode: Int by pref(intKeys("subtask_mode"), SortHelper.SORT_MANUAL)
-    override var isManualSort: Boolean by pref(boolKeys("sort_manual"), false)
-    override var isAstridSort: Boolean by pref(boolKeys("sort_astrid"), false)
-    override var sortAscending: Boolean by pref(boolKeys("sort_ascending"), true)
-    override var groupAscending: Boolean by pref(boolKeys("group_ascending"), true)
-    override var completedAscending: Boolean by pref(boolKeys("completed_ascending"), false)
-    override var subtaskAscending: Boolean by pref(boolKeys("subtask_ascending"), false)
-    override var showHidden: Boolean by pref(boolKeys("show_hidden"), false)
-    override var showCompleted: Boolean by pref(boolKeys("show_completed"), false)
-    override var showCompletedSubtasks: Boolean by pref(boolKeys("show_completed_subtasks"), true)
-    // Widgets predate the blocked-visibility toggle; always show blocked rows.
-    override var showBlocked: Boolean = true
+    private var appGlobal: QueryPreferences? = null
+    private var appPerListEnabled: Boolean = false
+    private var appFilterKey: String? = null
+
+    /** Wire the app-side sort preferences; call before any list render. */
+    fun attachAppSort(global: QueryPreferences, perListSortEnabled: Boolean) {
+        appGlobal = global
+        appPerListEnabled = perListSortEnabled
+        refreshAppSource()
+    }
+
+    /** Re-point the follow source at the widget's current filter (per-list sort). */
+    fun attachFilter(filterKey: String?) {
+        appFilterKey = filterKey
+        refreshAppSource()
+    }
+
+    private var appSource: QueryPreferences? = null
+
+    private fun refreshAppSource() {
+        appSource = appGlobal?.let { global ->
+            val key = appFilterKey
+            if (appPerListEnabled && key != null) {
+                FilterPreferences(global, tasksPreferences, key)
+            } else {
+                global
+            }
+        }
+    }
+
+    private val followSource: QueryPreferences?
+        get() = if (followAppSort) appSource else null
+
+    var followAppSort: Boolean
+        get() = bool("follow_app_sort", true)
+        set(value) = runBlocking { tasksPreferences.set(boolKeys("follow_app_sort"), value) }
+
+    override var sortMode: Int
+        get() = followSource?.sortMode ?: int("sort_mode", SortHelper.SORT_DUE)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.sortMode = value
+            } else {
+                runBlocking { tasksPreferences.set(intKeys("sort_mode"), value) }
+            }
+        }
+    override var groupMode: Int
+        get() = followSource?.groupMode ?: int("group_mode", SortHelper.SORT_DUE)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.groupMode = value
+            } else {
+                runBlocking { tasksPreferences.set(intKeys("group_mode"), value) }
+            }
+        }
+    override var completedMode: Int
+        get() = followSource?.completedMode ?: int("completed_mode", SortHelper.SORT_AUTO)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.completedMode = value
+            } else {
+                runBlocking { tasksPreferences.set(intKeys("completed_mode"), value) }
+            }
+        }
+    override var subtaskMode: Int
+        get() = followSource?.subtaskMode ?: int("subtask_mode", SortHelper.SORT_MANUAL)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.subtaskMode = value
+            } else {
+                runBlocking { tasksPreferences.set(intKeys("subtask_mode"), value) }
+            }
+        }
+    override var isManualSort: Boolean
+        get() = followSource?.isManualSort ?: bool("sort_manual", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.isManualSort = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("sort_manual"), value) }
+            }
+        }
+    override var isAstridSort: Boolean
+        get() = followSource?.isAstridSort ?: bool("sort_astrid", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.isAstridSort = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("sort_astrid"), value) }
+            }
+        }
+    override var sortAscending: Boolean
+        get() = followSource?.sortAscending ?: bool("sort_ascending", true)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.sortAscending = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("sort_ascending"), value) }
+            }
+        }
+    override var groupAscending: Boolean
+        get() = followSource?.groupAscending ?: bool("group_ascending", true)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.groupAscending = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("group_ascending"), value) }
+            }
+        }
+    override var completedAscending: Boolean
+        get() = followSource?.completedAscending ?: bool("completed_ascending", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.completedAscending = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("completed_ascending"), value) }
+            }
+        }
+    override var subtaskAscending: Boolean
+        get() = followSource?.subtaskAscending ?: bool("subtask_ascending", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.subtaskAscending = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("subtask_ascending"), value) }
+            }
+        }
+    override var showHidden: Boolean
+        get() = followSource?.showHidden ?: bool("show_hidden", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.showHidden = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("show_hidden"), value) }
+            }
+        }
+    override var showCompleted: Boolean
+        get() = followSource?.showCompleted ?: bool("show_completed", false)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.showCompleted = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("show_completed"), value) }
+            }
+        }
+    override var showCompletedSubtasks: Boolean
+        get() = followSource?.showCompletedSubtasks ?: bool("show_completed_subtasks", true)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.showCompletedSubtasks = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("show_completed_subtasks"), value) }
+            }
+        }
+    // Widgets predated the blocked-visibility toggle; own-mode default stays "show".
+    override var showBlocked: Boolean
+        get() = followSource?.showBlocked ?: bool("show_blocked", true)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.showBlocked = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("show_blocked"), value) }
+            }
+        }
     override val alwaysDisplayFullDate: Boolean = false
-    override var completedTasksAtBottom: Boolean by pref(boolKeys("completed_at_bottom"), true)
+    override var completedTasksAtBottom: Boolean
+        get() = followSource?.completedTasksAtBottom ?: bool("completed_at_bottom", true)
+        set(value) {
+            val source = followSource
+            if (source != null) {
+                source.completedTasksAtBottom = value
+            } else {
+                runBlocking { tasksPreferences.set(boolKeys("completed_at_bottom"), value) }
+            }
+        }
 
     // ---- widget-specific state -------------------------------------------
 
@@ -203,6 +384,19 @@ class WidgetPreferences(
         val headerOpacity: Int,
         val rowOpacity: Int,
         val footerOpacity: Int,
+        val followAppSort: Boolean,
+        val groupMode: Int,
+        val groupAscending: Boolean,
+        val sortMode: Int,
+        val sortAscending: Boolean,
+        val manualSort: Boolean,
+        val subtaskMode: Int,
+        val subtaskAscending: Boolean,
+        val showCompleted: Boolean,
+        val showCompletedSubtasks: Boolean,
+        val showHidden: Boolean,
+        val showBlocked: Boolean,
+        val completedAtBottom: Boolean,
     )
 
     suspend fun loadSettingsState(defaultTextSizeSp: Float = 16f): WidgetSettingsState =
@@ -225,6 +419,21 @@ class WidgetPreferences(
             headerOpacity = readInt("header_opacity", 100),
             rowOpacity = readInt("opacity", 100),
             footerOpacity = readInt("footer_opacity", 100),
+            // Sort fields read through the delegating properties: with follow mode on
+            // the pane must display the app's effective values, not the widget keys.
+            followAppSort = followAppSort,
+            groupMode = groupMode,
+            groupAscending = groupAscending,
+            sortMode = sortMode,
+            sortAscending = sortAscending,
+            manualSort = isManualSort,
+            subtaskMode = subtaskMode,
+            subtaskAscending = subtaskAscending,
+            showCompleted = showCompleted,
+            showCompletedSubtasks = showCompletedSubtasks,
+            showHidden = showHidden,
+            showBlocked = showBlocked,
+            completedAtBottom = completedTasksAtBottom,
         )
 
     suspend fun saveSettingsState(s: WidgetSettingsState) {
@@ -245,6 +454,25 @@ class WidgetPreferences(
         writeInt("header_opacity", s.headerOpacity)
         writeInt("opacity", s.rowOpacity)
         writeInt("footer_opacity", s.footerOpacity)
+        // Follow flag first: turning it off must land before the sort fields are
+        // written, so the (previously app-derived) values persist as the widget's own
+        // and toggling back to own-mode starts from what the app showed.
+        writeBoolean("follow_app_sort", s.followAppSort)
+        // Sort fields always write the widget's own keys directly - never the
+        // delegating properties, which would write through to the app's settings
+        // while follow mode is still on.
+        writeInt("group_mode", s.groupMode)
+        writeBoolean("group_ascending", s.groupAscending)
+        writeInt("sort_mode", s.sortMode)
+        writeBoolean("sort_ascending", s.sortAscending)
+        writeBoolean("sort_manual", s.manualSort)
+        writeInt("subtask_mode", s.subtaskMode)
+        writeBoolean("subtask_ascending", s.subtaskAscending)
+        writeBoolean("show_completed", s.showCompleted)
+        writeBoolean("show_completed_subtasks", s.showCompletedSubtasks)
+        writeBoolean("show_hidden", s.showHidden)
+        writeBoolean("show_blocked", s.showBlocked)
+        writeBoolean("completed_at_bottom", s.completedAtBottom)
     }
 
     fun delete() {
@@ -272,24 +500,5 @@ class WidgetPreferences(
         0 -> normalPx
         1 -> compactPx
         else -> 0
-    }
-
-    private inline fun <reified T> pref(
-        key: androidx.datastore.preferences.core.Preferences.Key<T>,
-        defaultValue: T,
-    ) = object : kotlin.properties.ReadWriteProperty<Any?, T> {
-        private var cached: T? = null
-
-        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T {
-            if (cached == null) {
-                cached = runBlocking { tasksPreferences.get(key, defaultValue) }
-            }
-            return cached!!
-        }
-
-        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) {
-            cached = value
-            runBlocking { tasksPreferences.set(key, value) }
-        }
     }
 }

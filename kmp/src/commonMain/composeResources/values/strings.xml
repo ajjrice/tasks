@@ -730,6 +730,9 @@
         <string name="ws_completion_guard">Confirm before completing</string>
     <string name="ws_quick_add_hint">New task</string>
     <string name="ws_completion_guard_summary">First tap shows a confirm chip; a second tap completes the task</string>
+    <string name="ws_sorting">Sort &amp; group</string>
+    <string name="ws_follow_app">Follow app settings</string>
+    <string name="ws_follow_app_summary">Use the sorting, grouping and visibility of the app\'s lists, tags and filters. Turn off to configure the widget separately.</string>
     <string name="ws_row_spacing">Row spacing</string>
     <string name="ws_spacing_normal">Normal</string>
     <string name="ws_spacing_compact">Compact</string>
