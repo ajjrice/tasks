@@ -15,6 +15,8 @@ object TasksIcons {
     const val CLEAR = "clear"
     const val COLLAPSE_ALL = "collapse_all"
     const val EXPAND_ALL = "expand_all"
+    const val UNDO = "undo"
+    const val REDO = "redo"
     const val ACCOUNT_TREE = "account_tree"
     const val ADD = "add"
     const val EDIT = "edit"

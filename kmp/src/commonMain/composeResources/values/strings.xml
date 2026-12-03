@@ -124,6 +124,15 @@
     <string name="expand_to_level_1">Expand to level 1</string>
     <string name="expand_to_level_2">Expand to level 2</string>
     <string name="expand_to_level_3">Expand to level 3</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="undo_label_completed">Completed "%1$s"</string>
+    <string name="undo_label_uncompleted">Uncompleted "%1$s"</string>
+    <string name="undo_label_deleted">Deleted "%1$s"</string>
+    <string name="undo_label_restored">Restored "%1$s"</string>
+    <string name="undo_applied">Undone: %1$s</string>
+    <string name="redo_applied">Redone: %1$s</string>
+    <string name="undo_no_longer_possible">This can no longer be undone</string>
     <string name="sort_not_available">Not available for tags, filters, or places</string>
     <string name="none">None</string>
     <string name="show_more">Show more</string>
