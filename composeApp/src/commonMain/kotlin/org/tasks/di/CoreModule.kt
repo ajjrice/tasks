@@ -110,6 +110,8 @@ import org.tasks.reminders.ReminderControlSetViewModel
 import org.tasks.repeats.CustomRecurrenceViewModel
 import org.tasks.repeats.RepeatRuleToString
 import org.tasks.service.TaskCompleter
+import org.tasks.service.UndoRedoExecutor
+import org.tasks.service.UndoRedoStore
 import org.tasks.service.TaskDeleter
 import org.tasks.service.UpgradeState
 import org.tasks.sync.SyncAdapters
@@ -456,7 +458,9 @@ val coreModule: Module = module {
     factory { AlarmCalculator(Random()) }
     factoryOf(::AlarmService)
     factory { RepeatTaskHelper(get(), get(), get()) }
-    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { UndoRedoStore() }
+    factoryOf(::UndoRedoExecutor)
+    factory { TaskCompleter(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factoryOf(::TimerPlugin)
     factoryOf(::TaskDeleter)
     factoryOf(::TaskSaver)

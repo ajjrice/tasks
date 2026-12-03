@@ -1,6 +1,12 @@
 package org.tasks.service
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.tasks.time.DateTimeUtils2.currentTimeMillis
+
+/** Menu label verb — localized at render time so history survives locale switches. */
+enum class UndoVerb { COMPLETED, UNCOMPLETED, DELETED, RESTORED }
 
 /**
  * What a history step reverts. Implementations carry everything an
@@ -17,11 +23,16 @@ sealed interface UndoAction {
 
     /**
      * Reverting a delete: moving [taskIds] (a subtree root set) back to
-     * [targetListUuid] under [targetParent]. Only valid while the rows exist —
-     * once the trash is emptied or the remote purged, the executor fails and
-     * the step greys out.
+     * [originListUuid] under [originParent]. Only valid while the rows exist —
+     * once the trash is emptied or purged, the executor fails and the step
+     * greys out. Redo re-trashes into [trashListUuid].
      */
-    data class Restore(val taskIds: List<Long>, val targetListUuid: String, val targetParent: Long) : UndoAction
+    data class Restore(
+        val taskIds: List<Long>,
+        val originListUuid: String,
+        val originParent: Long,
+        val trashListUuid: String,
+    ) : UndoAction
 }
 
 /**
@@ -34,22 +45,25 @@ sealed interface UndoAction {
 data class CompletionChange(
     val taskId: Long,
     val wasCompleted: Boolean,
+    val oldCompletionDate: Long,
+    val oldDueDate: Long,
+    val oldStatus: Int,
     val afterCompletionDate: Long,
     val afterStatus: Int,
     val afterDueDate: Long,
     val afterHideUntil: Long,
-    val oldDueDate: Long,
-    val oldStatus: Int,
 )
 
 /**
- * One entry in the undo history. [label] names the action for the menu
- * ("Completed \\"Buy milk\\""); [invalid] marks steps whose rows are known gone
+ * One entry in the undo history. [title] names the affected task and [verb]
+ * supplies the localized action word at render time (history survives locale
+ * switches); [invalid] marks steps whose rows are known gone
  * (rendered greyed, still popped through so the linear cursor stays honest).
  */
 data class UndoStep(
     val id: Long,
-    val label: String,
+    val title: String,
+    val verb: UndoVerb,
     val timestamp: Long,
     val action: UndoAction,
     val invalid: Boolean = false,
@@ -79,6 +93,11 @@ class UndoRedoStore(
     private var cursor = 0
     private var nextId = 1L
 
+    // Bumped on every mutation so UIs can collectAsState and re-read the
+    // plain getters — the store stays Compose-free.
+    private val _tick = MutableStateFlow(0)
+    val tick: StateFlow<Int> = _tick.asStateFlow()
+
     val canUndo: Boolean get() = cursor > 0
     val canRedo: Boolean get() = cursor < steps.size
     val redoableCount: Int get() = steps.size - cursor
@@ -94,6 +113,7 @@ class UndoRedoStore(
     fun commitUndo() {
         check(canUndo) { "nothing to undo" }
         cursor--
+        _tick.value++
     }
 
     fun peekRedo(): UndoStep? = steps.getOrNull(cursor)
@@ -101,6 +121,7 @@ class UndoRedoStore(
     fun commitRedo() {
         check(canRedo) { "nothing to redo" }
         cursor++
+        _tick.value++
     }
 
     /**
@@ -115,19 +136,27 @@ class UndoRedoStore(
         }
         val popped = ArrayList(steps.subList(index, cursor)).apply { reverse() }
         cursor = index
+        _tick.value++
         return popped
     }
 
-    fun push(label: String, action: UndoAction): UndoStep {
+    fun push(title: String, verb: UndoVerb, action: UndoAction): UndoStep {
         if (cursor < steps.size) {
             steps.subList(cursor, steps.size).clear()
         }
-        val step = UndoStep(id = nextId++, label = label, timestamp = currentTimeMillis(), action = action)
+        val step = UndoStep(
+            id = nextId++,
+            title = title,
+            verb = verb,
+            timestamp = currentTimeMillis(),
+            action = action,
+        )
         steps.add(step)
         if (steps.size > maxEntries) {
             steps.removeAt(0)
         }
         cursor = steps.size
+        _tick.value++
         return step
     }
 
@@ -136,12 +165,14 @@ class UndoRedoStore(
         val index = steps.indexOfFirst { it.id == stepId }
         if (index >= 0) {
             steps[index] = steps[index].copy(invalid = true)
+            _tick.value++
         }
     }
 
     fun clear() {
         steps.clear()
         cursor = 0
+        _tick.value++
     }
 
     companion object {

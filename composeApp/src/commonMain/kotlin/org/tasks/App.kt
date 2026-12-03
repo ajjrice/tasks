@@ -206,6 +206,7 @@ import org.tasks.compose.accounts.requiresPro
 import org.tasks.compose.chips.ChipDataProvider
 import org.tasks.compose.tasklist.CaldavTaskReorderer
 import org.tasks.compose.tasklist.SubtaskFoldMenuButton
+import org.tasks.compose.tasklist.UndoMenuButton
 import org.tasks.compose.split.SplitDragCoordinator
 import org.tasks.compose.split.SplitDivider
 import org.tasks.compose.split.SplitLayout
@@ -310,6 +311,8 @@ import org.tasks.preferences.TasksPreferences
 import org.tasks.filters.TagFilter
 import org.tasks.kmp.org.tasks.themes.ColorProvider
 import org.tasks.compose.rememberDateFormatter
+import org.tasks.service.UndoRedoExecutor
+import org.tasks.service.UndoRedoStore
 import org.tasks.service.UpgradeState
 import org.tasks.tasklist.SectionedDataSource
 import org.tasks.tasklist.TasksResults
@@ -3047,6 +3050,15 @@ private fun TaskListPane(
     val refreshState = rememberPullToRefreshState()
     val backgroundWork = koinInject<BackgroundWork>()
     val scope = rememberCoroutineScope()
+
+    // Undo history: tick bumps on every store mutation; steps/flags are plain
+    // re-reads keyed on it.
+    val undoStore = koinInject<UndoRedoStore>()
+    val undoExecutor = koinInject<UndoRedoExecutor>()
+    val undoTick by undoStore.tick.collectAsState()
+    val undoSteps = remember(undoTick) { undoStore.undoableSteps() }
+    val undoCanUndo = undoStore.canUndo
+    val undoCanRedo = undoStore.canRedo
     // Manual sync. The desktop wheel "pull to refresh" that used to trigger this was
     // removed (2026-11-29): its fallback consumed every wheel event the list did not
     // claim, and whenever the list's wheel claiming glitched the fallback kept eating
@@ -3383,6 +3395,14 @@ private fun TaskListPane(
                     )
                 },
                 actions = {
+                    UndoMenuButton(
+                        steps = undoSteps,
+                        canUndo = undoCanUndo,
+                        canRedo = undoCanRedo,
+                        onUndo = { scope.launch { undoExecutor.undoNext() } },
+                        onUndoThrough = { id -> scope.launch { undoExecutor.undoThrough(id) } },
+                        onRedo = { scope.launch { undoExecutor.redoNext() } },
+                    )
                     // Flat glyph matching SettingsMenuButton beside it (Alex: no FAB chrome on
                     // top-bar tools). IconButton's own clickable only handles tap — the sync
                     // button has no long-press/context action, so no gesture layering here.

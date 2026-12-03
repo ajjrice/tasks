@@ -24,14 +24,20 @@ import androidx.compose.ui.unit.dp
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.tasks.compose.components.SymbolIcon
 import org.tasks.service.UndoAction
 import org.tasks.service.UndoStep
+import org.tasks.service.UndoVerb
 import org.tasks.themes.TasksIcons
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.redo
 import tasks.kmp.generated.resources.undo
+import tasks.kmp.generated.resources.undo_label_completed
+import tasks.kmp.generated.resources.undo_label_deleted
+import tasks.kmp.generated.resources.undo_label_restored
+import tasks.kmp.generated.resources.undo_label_uncompleted
 
 /**
  * Top-bar undo control.
@@ -98,7 +104,8 @@ fun UndoMenuButton(
                     enabled = !step.invalid,
                     text = {
                         Text(
-                            text = step.label + " · " + formatMenuTime(step.timestamp),
+                            text = stringResource(verbLabel(step.verb), step.title) +
+                                " · " + formatMenuTime(step.timestamp),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     },
@@ -138,4 +145,12 @@ fun UndoMenuButton(
 private fun formatMenuTime(millis: Long): String {
     val local = Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault())
     return "%02d:%02d".format(local.hour, local.minute)
+}
+
+@Composable
+private fun verbLabel(verb: UndoVerb): StringResource = when (verb) {
+    UndoVerb.COMPLETED -> Res.string.undo_label_completed
+    UndoVerb.UNCOMPLETED -> Res.string.undo_label_uncompleted
+    UndoVerb.DELETED -> Res.string.undo_label_deleted
+    UndoVerb.RESTORED -> Res.string.undo_label_restored
 }

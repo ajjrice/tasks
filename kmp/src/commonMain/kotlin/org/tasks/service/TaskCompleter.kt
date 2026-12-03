@@ -49,6 +49,7 @@ class TaskCompleter(
     private val completionDao: CompletionDao,
     private val soundPlayer: SoundPlayer,
     private val refusals: CompletionRefusals = CompletionRefusals(),
+    private val undoRedoStore: UndoRedoStore? = null,
 ) {
     /**
      * A recurring task whose next occurrence is already scheduled beyond today
@@ -80,6 +81,7 @@ class TaskCompleter(
         completed: Boolean,
         includeChildren: Boolean,
         completedAt: Long,
+        recordHistory: Boolean = true,
     ): CompletionResult {
         if (completed && item.projectRules.hasRule(ProjectRules.CHILDREN)) {
             val blockers = taskDao.getIncompleteChildrenIds(item.id)
@@ -122,7 +124,7 @@ class TaskCompleter(
             .filterNot { it.readOnly }
             .let { tasks ->
                 val oldStatuses = tasks.associate { it.id to it.status }
-                setComplete(tasks, completionDate)
+                setComplete(tasks, completionDate, recordHistory)
                 if (completed && !item.isRecurring) {
                     refreshBroadcaster.broadcastTaskCompleted(
                         ids = tasks.map { it.id },
@@ -163,7 +165,7 @@ class TaskCompleter(
             }
     }
 
-    suspend fun setComplete(tasks: List<Task>, completionDate: Long) {
+    suspend fun setComplete(tasks: List<Task>, completionDate: Long, recordHistory: Boolean = true) {
         if (tasks.isEmpty()) {
             return
         }
@@ -172,10 +174,12 @@ class TaskCompleter(
         val completed = completionDate > 0
         val repeated = ArrayList<Task>()
         Logger.d(TAG) { "Completing $tasks" }
+        var savedRows: List<Task> = emptyList()
         completionDao.complete(
             tasks = tasks,
             completionDate = completionDate,
             afterSave = { updated ->
+                savedRows = updated
                 updated.forEach { saved ->
                     val original = tasks.find { it.id == saved.id }
                     taskSaver.afterSave(saved, original)
@@ -191,13 +195,18 @@ class TaskCompleter(
                             }
                             if (task.completionDate == 0L) {
                                 shiftPlainDescendants(task.id, preRepeatDueDate, task.dueDate)
-                                setComplete(task, false)
+                                // The reopened subtree/parents belong to the outer
+                                // completion's history step — never a step of their own.
+                                setComplete(task, false, true, currentTimeMillis(), recordHistory = false)
                             }
                         }
                     }
                 }
             }
         )
+        if (recordHistory) {
+            recordCompletion(tasks, savedRows, completionDate)
+        }
         repeated.lastOrNull()?.let { task ->
             val original = tasks.find { it.id == task.id }
             val oldDueDate = original?.dueDate?.takeIf { it > 0 }
@@ -212,5 +221,39 @@ class TaskCompleter(
             soundPlayer.playCompletionSound()
         }
         refreshBroadcaster.broadcastRefresh()
+    }
+
+    /**
+     * One user action = one history step. Pre-images are the rows handed to
+     * [completionDao]; post-images are the saved rows, which the repeat path
+     * mutates in place (a fired repeat leaves completionDate rolled back to 0
+     * and dueDate/hideUntil rolled forward — exactly what the executor needs
+     * for undoRepeat).
+     */
+    private fun recordCompletion(tasks: List<Task>, saved: List<Task>, completionDate: Long) {
+        val store = undoRedoStore ?: return
+        val changes = saved.mapNotNull { after ->
+            val before = tasks.find { it.id == after.id } ?: return@mapNotNull null
+            CompletionChange(
+                taskId = after.id,
+                wasCompleted = before.completionDate > 0,
+                oldCompletionDate = before.completionDate,
+                oldDueDate = before.dueDate,
+                oldStatus = before.status,
+                afterCompletionDate = after.completionDate,
+                afterStatus = after.status,
+                afterDueDate = after.dueDate,
+                afterHideUntil = after.hideUntil,
+            )
+        }
+        if (changes.isEmpty()) {
+            return
+        }
+        val title = tasks.first().title.orEmpty()
+        store.push(
+            title = if (tasks.size > 1) "$title (+${tasks.size - 1})" else title,
+            verb = if (completionDate > 0) UndoVerb.COMPLETED else UndoVerb.UNCOMPLETED,
+            action = UndoAction.Completion(changes),
+        )
     }
 }
