@@ -6,6 +6,7 @@ import org.tasks.caldav.iCalendar.Companion.matchesStart
 import org.tasks.caldav.iCalendar.Companion.order
 import org.tasks.caldav.iCalendar.Companion.parent
 import org.tasks.caldav.iCalendar.Companion.projectRules
+import org.tasks.caldav.iCalendar.Companion.repeatFrom
 import org.tasks.caldav.iCalendar.Companion.toDueMillis
 import org.tasks.caldav.iCalendar.Companion.toStartMillis
 import org.tasks.data.entity.CaldavTask
@@ -40,6 +41,7 @@ fun org.tasks.data.entity.Task.applyRemote(
     applyCollapsed(remote, local)
     applyOrder(remote, local)
     applyProjectRules(remote, local)
+    applyRepeatFrom(remote, local)
     applyStatus(remote, local, wasCompleted)
     return this
 }
@@ -182,6 +184,16 @@ private fun org.tasks.data.entity.Task.applyProjectRules(remote: VTodo, local: V
     // silently dropped on every first propagation (bug: 2026-12-01).
     if (local == null || local.projectRules.orEmpty() == projectRules) {
         projectRules = remote.projectRules.orEmpty()
+    }
+}
+
+private fun org.tasks.data.entity.Task.applyRepeatFrom(remote: VTodo, local: VTodo?) {
+    // Absent property means "unknown", not "due-date" — a VTODO written before this
+    // property existed (or by another client) must never reset a local repeat-from-
+    // completion setting. Same absent-vs-default normalization as applyProjectRules.
+    val remoteRepeatFrom = remote.repeatFrom ?: return
+    if (local == null || (local.repeatFrom ?: 0) == repeatFrom) {
+        repeatFrom = remoteRepeatFrom
     }
 }
 

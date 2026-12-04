@@ -324,6 +324,7 @@ class iCalendar(
         private const val APPLE_SORT_ORDER = "X-APPLE-SORT-ORDER"
         private const val OC_HIDESUBTASKS = "X-OC-HIDESUBTASKS"
         private const val TASKS_PROJECT_RULES = "X-TASKS-PROJECT-RULES"
+        private const val TASKS_REPEAT_FROM = "X-TASKS-REPEAT-FROM"
         private const val MOZ_SNOOZE_TIME = "X-MOZ-SNOOZE-TIME"
         private const val MOZ_LASTACK = "X-MOZ-LASTACK"
         private const val HIDE_SUBTASKS = "1"
@@ -431,6 +432,12 @@ class iCalendar(
                 setUnknownProperty(TASKS_PROJECT_RULES, value?.takeUnless { it.isBlank() })
             }
 
+        var VTodo.repeatFrom: Int?
+            get() = unknownProperty(TASKS_REPEAT_FROM)?.toIntOrNull()?.takeIf { it == 0 || it == 1 }
+            set(value) {
+                setUnknownProperty(TASKS_REPEAT_FROM, value?.toString())
+            }
+
         var VTodo.lastAck: Long?
             get() = unknownProperty(MOZ_LASTACK)?.let { parseICalDateTime(it) }
             set(value) {
@@ -514,6 +521,7 @@ class iCalendar(
             order = task.order
             collapsed = task.isCollapsed
             projectRules = task.projectRules.takeUnless { it.isBlank() }
+            repeatFrom = task.repeatFrom
         }
 
         val List<VAlarm>.filtered: List<VAlarm>
