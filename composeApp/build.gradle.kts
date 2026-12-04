@@ -131,6 +131,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = appVersionCode
         versionName = appVersionName
+        resValue("string", "app_name", "Tasks")
         resValue("string", "opentasks_authority", "$applicationId.opentasks")
     }
     packaging {
@@ -152,6 +153,15 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // -PparallelInstall: debug APK that coexists with a working org.tasks install
+        // (own data dir, launcher shows "Tasks SS"). Never set for releases.
+        if (providers.gradleProperty("parallelInstall").isPresent) {
+            getByName("debug") {
+                applicationIdSuffix = ".ss"
+                versionNameSuffix = "-SS"
+                resValue("string", "app_name", "Tasks SS")
+            }
         }
     }
     compileOptions {

@@ -19,7 +19,7 @@
         android:name="org.tasks.TasksApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher_blue"
-        android:label="Tasks"
+        android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
@@ -67,7 +67,7 @@
         <!-- Home-screen task list widget (SPEC-android-widgets.md W1) -->
         <receiver
             android:name="org.tasks.widget.TasksWidget"
-            android:label="Tasks"
+            android:label="@string/app_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
