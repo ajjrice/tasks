@@ -204,4 +204,34 @@ class TaskCompleterRepeatTest : DatabaseTest() {
             DateTimeUtils2.setCurrentMillisSystem()
         }
     }
+
+    /**
+     * Repeat-from = completion date: the next occurrence must anchor to the
+     * completion stamp, not the (possibly ancient) due date. Alex's report
+     * 2026-12-04: after completion the task behaved as due-date based.
+     */
+    @Test
+    fun repeatFromCompletionAnchorsNextOccurrenceToCompletionDate() = runBlocking {
+        val noon = atNoon()
+        DateTimeUtils2.setCurrentMillisFixed(noon)
+        try {
+            val ancientDue = noon.endOfDay() - 21 * 86_400_000L
+            val parent = create("P", due = ancientDue, recurrence = "RRULE:FREQ=WEEKLY")
+            val row = fetch(parent)
+            row.repeatFrom = Task.RepeatFrom.COMPLETION_DATE
+            taskDao.update(row)
+
+            completer.setComplete(fetch(parent), true)
+
+            val saved = fetch(parent)
+            assertEquals("setting survives completion", Task.RepeatFrom.COMPLETION_DATE, saved.repeatFrom)
+            assertEquals("rolled open", 0L, saved.completionDate)
+            assertTrue(
+                "next due anchored to completion (+7d), not due-date (+7d from 3 weeks ago): due=${saved.dueDate}",
+                saved.dueDate > noon.endOfDay(),
+            )
+        } finally {
+            DateTimeUtils2.setCurrentMillisSystem()
+        }
+    }
 }
