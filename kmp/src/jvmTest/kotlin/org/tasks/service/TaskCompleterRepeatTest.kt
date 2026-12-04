@@ -226,6 +226,11 @@ class TaskCompleterRepeatTest : DatabaseTest() {
             val saved = fetch(parent)
             assertEquals("setting survives completion", Task.RepeatFrom.COMPLETION_DATE, saved.repeatFrom)
             assertEquals("rolled open", 0L, saved.completionDate)
+            assertEquals(
+                "rollover must not rewrite the recurrence rule (nothing to decrement here)",
+                "RRULE:FREQ=WEEKLY",
+                saved.recurrence,
+            )
             assertTrue(
                 "next due anchored to completion (+7d), not due-date (+7d from 3 weeks ago): due=${saved.dueDate}",
                 saved.dueDate > noon.endOfDay(),
