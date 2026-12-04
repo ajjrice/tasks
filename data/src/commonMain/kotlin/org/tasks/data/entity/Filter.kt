@@ -9,6 +9,7 @@ import org.tasks.CommonParcelable
 import org.tasks.CommonParcelize
 import org.tasks.data.NO_ORDER
 import org.tasks.data.Redacted
+import org.tasks.data.UUIDHelper
 
 @Serializable
 @CommonParcelize
@@ -36,4 +37,9 @@ data class Filter(
     val icon: String? = null,
     @ColumnInfo(name = "f_order")
     val order: Int = NO_ORDER,
+    /** Stable identity for settings-sync (DD3): assigned at construction, immutable — never
+     *  regenerated, never rewritten by update/copy of an existing row. DB column is nullable only
+     *  so the 100→101 ALTER is additive; the migration backfills every pre-existing row. */
+    @ColumnInfo(name = "uuid")
+    val uuid: String? = UUIDHelper.newUUID(),
 ) : CommonParcelable

@@ -158,6 +158,7 @@ actual fun platformModule(): Module = module {
                         .readOpenTasksStatuses()
                 },
                 msalSubjects = { microsoftTokens?.subjectsByUsername() ?: emptyMap() },
+                tasksPreferences = get(),
             ),
         )
     }

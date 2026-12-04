@@ -2,6 +2,7 @@ package com.todoroo.astrid.service
 
 import org.tasks.caldav.VtodoCache
 import org.tasks.data.db.Database
+import org.tasks.preferences.TasksPreferences
 import org.tasks.security.Encryption
 import org.tasks.service.Upgrade
 import org.tasks.service.UpgradeStep
@@ -13,11 +14,12 @@ object CommonUpgrades {
         vtodoCache: VtodoCache,
         openTasksStatuses: suspend () -> Unit = {},
         msalSubjects: suspend () -> Map<String, String> = { emptyMap() },
+        tasksPreferences: TasksPreferences? = null,
     ): List<UpgradeStep> = listOf(
         UpgradeStep(Upgrade_15_11.VERSION) {
             Upgrade_15_11(database.upgraderDao(), database.dirtyDao())
         },
-    ) + platformUpgrades(database) + listOf(
+    ) + platformUpgrades(database) + listOfNotNull(
         UpgradeStep(Upgrade_15_14_1.VERSION) {
             Upgrade_15_14_1(database.caldavDao())
         },
@@ -33,6 +35,12 @@ object CommonUpgrades {
                     vtodoCache,
                     openTasksStatuses,
                 ).run()
+            }
+        },
+        // Settings-sync DD3 rekey; only runs where TasksPreferences is wired (composeApp builds)
+        tasksPreferences?.let {
+            UpgradeStep(Upgrade_15_15_1.VERSION) {
+                Upgrade_15_15_1(database.filterDao(), it)
             }
         },
     )

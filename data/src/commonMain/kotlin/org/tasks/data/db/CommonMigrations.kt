@@ -3,6 +3,7 @@ package org.tasks.data.db
 import androidx.room3.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import org.tasks.data.UUIDHelper
 import org.tasks.data.entity.CaldavAccount.Companion.TYPE_LOCAL
 import org.tasks.data.entity.TagData
 import org.tasks.data.getTextOrNull
@@ -145,6 +146,33 @@ object CommonMigrations {
         }
     }
 
+    /** Settings-sync DD3: stable filter identity. Column stays nullable (pure ALTER, no recreate —
+     *  R3 §6); every pre-existing row gets a fresh immutable uuid here, insert sites generate via
+     *  the entity default from here on. Never regenerate an existing row's uuid. */
+    val MIGRATION_100_101 = object : Migration(100, 101) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `filters` ADD COLUMN `uuid` TEXT")
+            val ids = mutableListOf<Long>()
+            connection
+                .prepare("SELECT `_id` FROM `filters` WHERE `uuid` IS NULL")
+                .use { cursor ->
+                    while (cursor.step()) {
+                        ids.add(cursor.getLong(0))
+                    }
+                }
+            connection
+                .prepare("UPDATE `filters` SET `uuid` = ? WHERE `_id` = ?")
+                .use { statement ->
+                    for (id in ids) {
+                        statement.bindText(1, UUIDHelper.newUUID())
+                        statement.bindLong(2, id)
+                        statement.step()
+                        statement.reset()
+                    }
+                }
+        }
+    }
+
     val all: Array<Migration> = arrayOf(
         MIGRATION_92_93,
         MIGRATION_94_95,
@@ -153,5 +181,6 @@ object CommonMigrations {
         MIGRATION_97_98,
         MIGRATION_98_99,
         MIGRATION_99_100,
+        MIGRATION_100_101,
     )
 }

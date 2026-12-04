@@ -57,7 +57,9 @@ abstract class Filter : FilterListItem, CommonParcelable {
 }
 
 fun Filter.key(): String = when (this) {
-    is CustomFilter -> "custom_${id}"
+    // uuid once the row has one (settings-sync DD3); local-id form only for pre-migration
+    // in-memory rows — Upgrade_15_15_1 rekeys their DataStore entries on app start
+    is CustomFilter -> filter.uuid?.let { "custom_$it" } ?: "custom_${id}"
     is CaldavFilter -> calendar.filterPreferencesKey()
     is PlaceFilter -> "place_${place.uid}"
     is TagFilter -> "tag_${tagData.remoteId}"

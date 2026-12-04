@@ -44,6 +44,37 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
 
     suspend fun removeByPrefix(prefix: String) = removeByPrefixes(listOf(prefix))
 
+    /**
+     * One-shot key migration: every stored key name is passed through [rename]; a non-null return
+     * moves the value to a new key of the same type (existing destination values win — the move is
+     * idempotent and never clobbers newer state). Used by the filter-uuid DataStore rekey (DD3).
+     */
+    suspend fun rekey(rename: (String) -> String?) {
+        dataStore.edit { prefs ->
+            val existing = prefs.asMap().keys.map { it.name }.toSet()
+            val moves = prefs.asMap().keys.mapNotNull { old -> rename(old.name)?.let { old to it } }
+            for ((old, newName) in moves) {
+                // destination already populated (replay after edits): newer state wins, old key dropped
+                if (newName in existing && prefs[old] != null) {
+                    prefs.remove(old)
+                    continue
+                }
+                when (val value = prefs[old]) {
+                    is Int -> prefs[intPreferencesKey(newName)] = value
+                    is Boolean -> prefs[booleanPreferencesKey(newName)] = value
+                    is Long -> prefs[longPreferencesKey(newName)] = value
+                    is Float -> prefs[floatPreferencesKey(newName)] = value
+                    is String -> prefs[stringPreferencesKey(newName)] = value
+                    is Set<*> -> {
+                        @Suppress("UNCHECKED_CAST")
+                        prefs[stringSetPreferencesKey(newName)] = value as Set<String>
+                    }
+                }
+                prefs.remove(old)
+            }
+        }
+    }
+
     suspend fun removeByPrefixes(prefixes: Collection<String>) {
         if (prefixes.isEmpty()) return
         dataStore.edit { prefs ->

@@ -27,6 +27,21 @@ class CommonMigrationsTest {
         helper.runMigrationsAndValidate(to, listOf(migration))
     }
 
+    /** G4 chain rehearsal: several hand-written hops in one pass (Room auto-migrations only apply
+     *  inside a real builder — all chain sources here are >= 94, above the auto-gap at 93→94). */
+    private fun migrateChain(
+        from: Int,
+        to: Int,
+        migrations: List<Migration>,
+        seed: SQLiteConnection.() -> Unit,
+    ): SQLiteConnection = runBlocking {
+        helper.createDatabase(from).use { db ->
+            db.execSQL("PRAGMA foreign_keys = OFF")
+            db.seed()
+        }
+        helper.runMigrationsAndValidate(to, migrations)
+    }
+
     @Test
     fun backfillsNormalizedNameLocaleInvariant() {
         migrate(94, 95, CommonMigrations.MIGRATION_94_95) {
@@ -314,6 +329,84 @@ class CommonMigrationsTest {
         prepare("SELECT `task`, `tag_uid`, `name` FROM `tags` ORDER BY `_id`").use {
             while (it.step()) {
                 add(Triple(it.getLong(0), it.getText(1), if (it.isNull(2)) null else it.getText(2)))
+            }
+        }
+    }
+
+    // ---------- filters uuid (settings-sync DD3, 100→101) ----------
+
+    @Test
+    fun backfillsFreshUuidForEveryFilter() {
+        migrate(100, 101, CommonMigrations.MIGRATION_100_101) {
+            insertFilter(1, "Work", " WHERE 1=1", 3)
+            insertFilter(2, "Someday", null, -1)
+            insertFilter(3, null, null, -1)
+        }.use { db ->
+            val uuids = db.filterIdAndUuid()
+            assertEquals(3, uuids.size)
+            assertEquals(listOf(1L, 2L, 3L), uuids.map { it.first }) // rows survive in order
+            assertTrue(uuids.all { it.second.isNotBlank() })
+            assertEquals(uuids.size, uuids.map { it.second }.distinct().size) // fresh + unique
+            db.prepare("SELECT `title`, `sql`, `f_order` FROM `filters` WHERE `_id` = 1").use {
+                assertTrue(it.step())
+                assertEquals("Work", it.getText(0))
+                assertEquals(" WHERE 1=1", it.getText(1))
+                assertEquals(3L, it.getLong(2)) // payload columns untouched
+            }
+        }
+    }
+
+    @Test
+    fun filterUuidChainFromStable98() {
+        // play-stable + desktop-stable write 98: the primary real-world path (G4)
+        migrateChain(
+            98,
+            101,
+            listOf(
+                CommonMigrations.MIGRATION_98_99,
+                CommonMigrations.MIGRATION_99_100,
+                CommonMigrations.MIGRATION_100_101,
+            ),
+        ) {
+            insertFilter(7, "Chained", " WHERE 1=1", 1)
+        }.use { db ->
+            val uuids = db.filterIdAndUuid()
+            assertEquals(listOf(7L), uuids.map { it.first })
+            assertTrue(uuids.single().second.isNotBlank())
+        }
+    }
+
+    @Test
+    fun filterUuidChainFrom99() {
+        migrateChain(
+            99,
+            101,
+            listOf(
+                CommonMigrations.MIGRATION_99_100,
+                CommonMigrations.MIGRATION_100_101,
+            ),
+        ) {
+            insertFilter(9, "Debug build", null, -1)
+        }.use { db ->
+            assertTrue(db.filterIdAndUuid().single().second.isNotBlank())
+        }
+    }
+
+    private fun SQLiteConnection.insertFilter(id: Long, title: String?, sql: String?, order: Int) {
+        prepare("INSERT INTO `filters` (`_id`, `title`, `sql`, `values`, `criterion`, `f_color`, `f_icon`, `f_order`) VALUES (?, ?, ?, NULL, NULL, 0, NULL, ?)")
+            .use {
+                it.bindLong(1, id)
+                if (title == null) it.bindNull(2) else it.bindText(2, title)
+                if (sql == null) it.bindNull(3) else it.bindText(3, sql)
+                it.bindLong(4, order.toLong())
+                it.step()
+            }
+    }
+
+    private fun SQLiteConnection.filterIdAndUuid(): List<Pair<Long, String>> = buildList {
+        prepare("SELECT `_id`, `uuid` FROM `filters` ORDER BY `_id`").use {
+            while (it.step()) {
+                add(it.getLong(0) to if (it.isNull(1)) "" else it.getText(1))
             }
         }
     }
