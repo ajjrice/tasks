@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "uuid": "b7f2a1e0-1111-4aaa-8bbb-000000000002",
+      "title": "Café ☕ Urgent",
+      "color": -12345678,
+      "icon": "star",
+      "sql": "(importance IN (2,3) AND completed=0)",
+      "values": "tag|sHome|",
+      "criterion": "importance",
+      "ts": 1796400000123
+    },
+    {
+      "uuid": "a1c9d3f4-9999-4aaa-8bbb-000000000001",
+      "title": "Home @weekend",
+      "color": 2130998016,
+      "ts": 1796399000000
+    },
+    {
+      "uuid": "c3d4e5f6-2222-4aaa-8bbb-000000000003",
+      "title": "Zé/Back \"slash\" \\ ctrl\u0001",
+      "icon": "flag",
+      "values": "calendar_id|i42|localId|l9000000000007|",
+      "ts": 1796400500000
+    },
+    {
+      "uuid": "d4e5f6a7-3333-4aaa-8bbb-000000000004",
+      "title": "STALE resurrect-me",
+      "color": 1,
+      "deleted": true,
+      "ts": 1796398000000
+    }
+  ],
+  "order": [
+    "c3d4e5f6-2222-4aaa-8bbb-000000000003",
+    "a1c9d3f4-9999-4aaa-8bbb-000000000001",
+    "b7f2a1e0-1111-4aaa-8bbb-000000000002"
+  ]
+}

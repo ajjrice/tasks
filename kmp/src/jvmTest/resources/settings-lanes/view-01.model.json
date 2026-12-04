@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "settings": {
+    "b7f2a1e0-1111-4aaa-8bbb-000000000002": {
+      "subtask_ascending": true,
+      "sort_mode": 2,
+      "group_mode": 1,
+      "sort_ascending": false,
+      "completed_at_bottom": true,
+      "ts": 1796400000500
+    },
+    "a1c9d3f4-9999-4aaa-8bbb-000000000001": {
+      "sort_mode": 0,
+      "group_mode": 3,
+      "sort_ascending": true,
+      "ts": 1796399500000
+    }
+  }
+}
