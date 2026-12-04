@@ -161,6 +161,9 @@ android {
                 applicationIdSuffix = ".ss"
                 versionNameSuffix = "-SS"
                 resValue("string", "app_name", "Tasks SS")
+                // provider authority is a string resource; must move with the
+                // suffix or Android refuses install next to org.tasks
+                resValue("string", "opentasks_authority", "org.tasks.ss.opentasks")
             }
         }
     }
