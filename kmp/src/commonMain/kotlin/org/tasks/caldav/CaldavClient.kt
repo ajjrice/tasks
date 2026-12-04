@@ -57,6 +57,8 @@ import org.tasks.caldav.property.PropertyUtils.NS_OWNCLOUD
 import org.tasks.caldav.property.ShareAccess
 import org.tasks.caldav.property.TagMetadata
 import org.tasks.caldav.property.TagMetadataVersion
+import org.tasks.caldav.settings.LaneText
+import org.tasks.caldav.settings.LaneWire
 import org.tasks.data.UUIDHelper
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavAccount.Companion.SERVER_NEXTCLOUD
@@ -205,6 +207,34 @@ open class CaldavClient(
     }
     suspend fun removeMetadataProbe(url: Url): Boolean =
         proppatch(url, proppatchBody(set = emptyList(), remove = listOf(MetadataProbe.NAME, MetadataProbeVersion.NAME)))
+
+    /**
+     * M1b.1: ONE batched PROPFIND for any set of lane properties (payloads and/or twins).
+     * Names must be registered via [LaneWire.registerFactories] or they vanish at parse time
+     * (R4 §1.3). Missing/404 names come back as null (R4 §4d: absent lanes cost nothing).
+     */
+    suspend fun laneProperties(url: Url, names: List<Property.Name>): Map<Property.Name, String?> =
+        withContext(Dispatchers.IO) {
+            DavResource(httpClient, url)
+                .propfind(0, *names.toTypedArray())
+                .responses()
+                .firstOrNull()
+                .let { response ->
+                    names.associateWith { name ->
+                        response?.properties
+                            ?.filterIsInstance<LaneText>()
+                            ?.firstOrNull { it.name == name }
+                            ?.text
+                            ?.takeIf { it.isNotBlank() }
+                    }
+                }
+        }
+
+    /** M1b.2: ONE batched PROPPATCH setting all pairs (payload + twin travel together). */
+    suspend fun pushLaneSet(url: Url, set: List<Pair<Property.Name, String>>): Boolean =
+        withContext(Dispatchers.IO) {
+            proppatch(url, proppatchBody(set = set, remove = emptyList()))
+        }
 
     private suspend fun pushProperty(
         url: Url,
@@ -434,6 +464,7 @@ open class CaldavClient(
                     MetadataProbeVersion.Factory,
                 )
             )
+            LaneWire.registerFactories()
         }
 
         private fun Int.toCalendarColor() =
