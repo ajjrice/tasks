@@ -139,6 +139,8 @@ import org.tasks.viewmodel.TaskListViewModel
 val coreModule: Module = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single { UpgradeState() }
+    single { org.tasks.caldav.settings.SettingsSyncLog() }
+    single { org.tasks.caldav.settings.FilterTombstones(get()) }
     single { PendingTaskSaves(get()) }
     single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }
@@ -563,6 +565,7 @@ val coreModule: Module = module {
             filterCriteriaProvider = get(),
             filterDao = get(),
             taskDao = get(),
+            filterTombstones = get(),
             purchaseState = get(),
             isDark = params.get(),
             // getOrNull: a null literal in parametersOf carries no type for Koin's

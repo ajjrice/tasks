@@ -31,6 +31,7 @@ import org.tasks.filters.TagFilter
 import org.tasks.sync.SyncAdapters
 import org.tasks.sync.SyncSource
 import org.tasks.themes.TasksIcons
+import org.tasks.time.DateTimeUtils2
 
 /**
  * The four reorderable drawer section types, mirroring the native app's
@@ -295,7 +296,7 @@ open class DrawerCustomizationViewModel(
         lastMovedSectionId = null
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                filterDao.resetOrders()
+                filterDao.resetOrders(DateTimeUtils2.currentTimeMillis())
                 caldavDao.resetOrders()
                 tagDataDao.resetOrders()
                 locationDao.resetOrders()
@@ -315,7 +316,7 @@ open class DrawerCustomizationViewModel(
             DrawerItemType.LIST -> caldavDao.setOrder(item.id, order)
             DrawerItemType.TAG -> tagDataDao.setOrder(item.id, order)
             DrawerItemType.PLACE -> locationDao.setOrder(item.id, order)
-            DrawerItemType.FILTER -> filterDao.setOrder(item.id, order)
+            DrawerItemType.FILTER -> filterDao.setOrder(item.id, order, DateTimeUtils2.currentTimeMillis())
         }
     }
 

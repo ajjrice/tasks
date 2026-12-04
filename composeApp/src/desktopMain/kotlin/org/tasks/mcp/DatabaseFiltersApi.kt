@@ -35,6 +35,7 @@ class DatabaseFiltersApi(
     private val codec: FilterPreferenceCodec,
     private val provider: FilterCriteriaProvider,
     private val taskListMetadataDao: TaskListMetadataDao,
+    private val tombstones: org.tasks.caldav.settings.FilterTombstones,
 ) {
 
     companion object {
@@ -284,6 +285,8 @@ class DatabaseFiltersApi(
             sql = instances?.sql ?: existing.sql,
             values = instances?.values ?: existing.values,
             criterion = instances?.let { CriterionInstance.serialize(it) } ?: existing.criterion,
+            // settings-sync DD6: an MCP edit is a modification — re-stamp the LWW ts
+            ts = org.tasks.time.DateTimeUtils2.currentTimeMillis(),
         )
         filterDao.update(updated)
         return updated.toRow(includeSql = false)
@@ -300,6 +303,8 @@ class DatabaseFiltersApi(
         }
         val pinnedBy = taskListMetadataDao.findPinnedTo(id.toString())
             .mapNotNull { it.id }
+        // G1 doctrine: deletions travel only as tombstones when the settings lane is live
+        existing.uuid?.let { tombstones.put(it, org.tasks.time.DateTimeUtils2.currentTimeMillis()) }
         filterDao.delete(existing)
         return DeletionResult(id, pinnedBy)
     }

@@ -54,6 +54,9 @@ class FilterSettingsViewModelTest : DatabaseTest() {
             filterCriteriaProvider = provider,
             filterDao = filterDao,
             taskDao = taskDao,
+            filterTombstones = org.tasks.caldav.settings.FilterTombstones(
+                org.tasks.preferences.TasksPreferences(org.tasks.InMemoryDataStore()),
+            ),
             purchaseState = mock<PurchaseState>(),
             isDark = false,
             initialFilter = initialFilter,

@@ -376,6 +376,45 @@ class CommonMigrationsTest {
         }
     }
 
+    // ---------- filters ts (settings-sync DD6, 101→102) ----------
+
+    @Test
+    fun backfillsTsForEveryFilter() {
+        migrate(101, 102, CommonMigrations.MIGRATION_101_102) {
+            insertFilter(1, "Work", " WHERE 1=1", 3)
+            insertFilter(2, "Someday", null, -1)
+        }.use { db ->
+            val rows = db.filterIdAndTs()
+            assertEquals(listOf(1L, 2L), rows.map { it.first }) // rows survive untouched
+            assertTrue(rows.all { it.second > 0L }, "every pre-existing row must carry a non-zero stamp: $rows")
+            db.prepare("SELECT `title`, `sql`, `f_order` FROM `filters` WHERE `_id` = 1").use {
+                assertTrue(it.step())
+                assertEquals("Work", it.getText(0)) // payload columns untouched
+                assertEquals(3L, it.getLong(2))
+            }
+        }
+    }
+
+    @Test
+    fun filterTsChainFromStable98() {
+        // stable installs write 98: the primary real-world path to 102 (G4)
+        migrateChain(
+            98,
+            102,
+            listOf(
+                CommonMigrations.MIGRATION_98_99,
+                CommonMigrations.MIGRATION_99_100,
+                CommonMigrations.MIGRATION_100_101,
+                CommonMigrations.MIGRATION_101_102,
+            ),
+        ) {
+            insertFilter(7, "Chained", " WHERE 1=1", 1)
+        }.use { db ->
+            assertTrue(db.filterIdAndTs().single().second > 0L)
+            assertTrue(db.filterIdAndUuid().single().second.isNotBlank()) // uuid hop survives
+        }
+    }
+
     @Test
     fun filterUuidChainFrom99() {
         migrateChain(
@@ -407,6 +446,14 @@ class CommonMigrationsTest {
         prepare("SELECT `_id`, `uuid` FROM `filters` ORDER BY `_id`").use {
             while (it.step()) {
                 add(it.getLong(0) to if (it.isNull(1)) "" else it.getText(1))
+            }
+        }
+    }
+
+    private fun SQLiteConnection.filterIdAndTs(): List<Pair<Long, Long>> = buildList {
+        prepare("SELECT `_id`, `ts` FROM `filters` ORDER BY `_id`").use {
+            while (it.step()) {
+                add(it.getLong(0) to it.getLong(1))
             }
         }
     }

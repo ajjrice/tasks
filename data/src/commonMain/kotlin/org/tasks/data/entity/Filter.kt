@@ -10,6 +10,7 @@ import org.tasks.CommonParcelize
 import org.tasks.data.NO_ORDER
 import org.tasks.data.Redacted
 import org.tasks.data.UUIDHelper
+import org.tasks.time.DateTimeUtils2
 
 @Serializable
 @CommonParcelize
@@ -42,4 +43,10 @@ data class Filter(
      *  so the 100→101 ALTER is additive; the migration backfills every pre-existing row. */
     @ColumnInfo(name = "uuid")
     val uuid: String? = UUIDHelper.newUUID(),
+    /** Per-entry last-write-wins stamp for settings-sync (SPEC DD6: "row modified time").
+     *  New rows carry construction time; user edits re-stamp explicitly at the write sites
+     *  (deliberately NOT a DB trigger: order-apply by the lane applier must be able to write
+     *  rows without bumping ts, or echo suppression corrupts LWW — see SPEC DD5). */
+    @ColumnInfo(name = "ts", defaultValue = "0")
+    val ts: Long = DateTimeUtils2.currentTimeMillis(),
 ) : CommonParcelable

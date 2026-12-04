@@ -3,10 +3,12 @@ package org.tasks.caldav.settings
 import at.bitfire.dav4jvm.Property
 import io.ktor.http.Url
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -190,7 +192,14 @@ class SettingsLaneEngine(
         val theirsMap = LaneEntries.extract(theirsCanonical, lane.kind)
         val oursMap = LaneEntries.extract(ours ?: emptyObject, lane.kind)
         val merged = LaneMerge.mergeEntries(baseMap, theirsMap, oursMap)
-        val mergedModel = LaneEntries.rebuild(merged.entries, lane.kind, ours ?: theirsCanonical)
+        val mergedModel = LaneEntries.rebuild(
+            merged.entries,
+            lane.kind,
+            ours ?: theirsCanonical,
+            // D8 amendment: entry membership merged per-entry above; the order array is
+            // whole-array LWW (interleaving two independent reorders produces mush).
+            orderOverride = mergedOrder(baseCanonical, theirsCanonical, ours, merged),
+        )
         lane.applyMerged(mergedModel)
         // Snapshot semantics (G-scenario #6 zero-loss): base mirror + dirty hash track the
         // SERVER content, never the merged result. If they tracked merged content, a conflict
@@ -299,6 +308,44 @@ class SettingsLaneEngine(
     private fun key(accountUuid: String, lane: String, field: String) =
         "lane.$accountUuid.$lane.$field"
 
+    /**
+     * D8 amendment — order-array merge for ENTRIES lanes: membership is merged per-entry by
+     * [LaneMerge]; the order array itself is whole-array LWW (two independent reorders
+     * interleaved are mush). Pruned to merged-live membership. Absent on one side = that side
+     * has no opinion, the other side's array stands.
+     */
+    private fun mergedOrder(
+        base: JsonObject?,
+        theirs: JsonObject,
+        ours: JsonObject?,
+        merged: LaneMerge.Result,
+    ): JsonArray? {
+        val t = stringArray(theirs["order"])
+        val o = ours?.let { stringArray(it["order"]) }
+        if (t == null && o == null) return null
+        val candidates: List<String> = when {
+            t == null -> o!!
+            o == null -> t
+            else -> LaneMerge.mergeOrder(
+                base?.let { stringArray(it["order"]) } ?: emptyList(),
+                t,
+                o,
+                oursNewer = laneTs(ours) > laneTs(theirs),
+            )
+        }
+        val live = merged.entries
+            .filterValues { it is LaneMerge.EntryState.Present }
+            .keys
+        return JsonArray(candidates.filter { it in live }.map { JsonPrimitive(it) })
+    }
+
+    private fun stringArray(element: JsonElement?): List<String>? =
+        (element as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+    /** Lane-level stamp = max entry ts (lane models carry it); absent = oldest. */
+    private fun laneTs(canonical: JsonObject?): Long =
+        (canonical?.get(LaneBlobs.TS_KEY) as? JsonPrimitive)?.longOrNull ?: -1L
+
     private val emptyObject = JsonObject(emptyMap())
 }
 
@@ -327,12 +374,27 @@ object LaneEntries {
         merged: Map<String, LaneMerge.EntryState>,
         kind: LaneBlobs.Kind,
         envelope: JsonObject,
+        orderOverride: JsonArray? = null,
     ): JsonObject {
         val version = envelope["version"] ?: JsonPrimitive(LaneGuards.CURRENT_SCHEMA_VERSION)
+        // Lane-level ts is DERIVED (max entry ts) by real lanes. When the envelope carries one,
+        // the merged model must carry the derived value too — otherwise a pure adoption looks
+        // dirty to the push phase and the lane echoes (and a theirs-won order merge would
+        // publish a stale lane ts).
+        val mergedTs = envelope[LaneBlobs.TS_KEY]?.let { fallback ->
+            merged.maxOfOrNull { (_, state) ->
+                when (state) {
+                    is LaneMerge.EntryState.Present -> (state.json[LaneBlobs.TS_KEY] as? JsonPrimitive)?.longOrNull ?: 0L
+                    is LaneMerge.EntryState.Tomb -> state.ts
+                    LaneMerge.EntryState.Absent -> 0L
+                }
+            }?.let { JsonPrimitive(it) } ?: fallback
+        }
         return when (kind) {
             LaneBlobs.Kind.ENTRIES -> buildJsonObject {
                 put("version", version)
-                envelope["order"]?.let { put("order", it) }
+                mergedTs?.let { put(LaneBlobs.TS_KEY, it) }
+                (orderOverride ?: envelope["order"])?.let { put("order", it) }
                 put(
                     "entries",
                     buildJsonArray {

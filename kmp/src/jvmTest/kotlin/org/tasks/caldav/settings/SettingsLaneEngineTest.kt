@@ -416,4 +416,158 @@ class SettingsLaneEngineTest {
         assertEquals("true", entries[0]["deleted"]!!.jsonPrimitive.contentOrNull) // reap stands
         assertTrue(lane.model.let { it == null || uuids(it).isEmpty() } || entries.first()["deleted"] != null)
     }
+
+    // ---------- D8 amendment: order-array merge (whole-array LWW, live-pruned) ----------
+
+    private fun orderedModel(
+        laneTs: Long,
+        order: List<String>,
+        entries: List<Pair<String, Long>>,
+        deleted: Set<String> = emptySet(),
+    ) = buildJsonObject {
+        put("version", 1)
+        put("ts", laneTs)
+        put("order", buildJsonArray { order.forEach { add(JsonPrimitive(it)) } })
+        put(
+            "entries",
+            buildJsonArray {
+                entries.forEach { (uuid, ts) ->
+                    add(
+                        if (uuid in deleted) {
+                            buildJsonObject {
+                                put("uuid", uuid)
+                                put("deleted", true)
+                                put("ts", ts)
+                            }
+                        } else {
+                            buildJsonObject {
+                                put("uuid", uuid)
+                                put("ts", ts)
+                                put("title", "t-$uuid")
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun orderOf(model: JsonObject?): List<String> =
+        model?.get("order")?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+
+    @Test
+    fun pullAdoptsServerOrderAndStaysClean() = runBlocking {
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(10, listOf("a", "b"), listOf("a" to 10, "b" to 10)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false) // push [a,b]
+        // peer reorders and pushes the same entries in a new order (new rev -> twin moved)
+        prime(
+            server,
+            LaneWire.FILTER_SETTINGS,
+            orderedModel(10, listOf("b", "a"), listOf("a" to 10, "b" to 10)),
+            rev = "peer1",
+        )
+        val patchesAfterPrime = server.patchCount
+        store.clock += 60_000
+        val reports = e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertTrue(LaneOutcome.PULLED in reports.allFor(LaneWire.FILTER_SETTINGS))
+        assertEquals(listOf("b", "a"), orderOf(lane.model))
+        // echo suppression: adoption matches server content, no PROPPATCH beyond the priming
+        assertEquals(patchesAfterPrime, server.patchCount)
+    }
+
+    @Test
+    fun doubleReorderNewerLaneKeepsOwnOrderAndPublishesIt() = runBlocking {
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(10, listOf("a", "b", "c"), listOf("a" to 10, "b" to 10, "c" to 10)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false) // base cache = [a,b,c]
+        // peer reorders (lane ts 20) while we reorder independently (lane ts 30, unpushed)
+        prime(
+            server,
+            LaneWire.FILTER_SETTINGS,
+            orderedModel(20, listOf("c", "a", "b"), listOf("a" to 10, "b" to 10, "c" to 10)),
+            rev = "peer1",
+        )
+        lane.model = orderedModel(30, listOf("b", "a", "c"), listOf("a" to 10, "b" to 10, "c" to 10))
+        store.clock += 60_000
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertEquals(listOf("b", "a", "c"), orderOf(lane.model)) // ours newer -> ours stands
+        assertEquals(listOf("b", "a", "c"), orderOf(serverWire(server))) // and reaches the server
+    }
+
+    @Test
+    fun doubleReorderOlderLaneFollowsServerOrder() = runBlocking {
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(10, listOf("a", "b", "c"), listOf("a" to 10, "b" to 10, "c" to 10)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        prime(
+            server,
+            LaneWire.FILTER_SETTINGS,
+            orderedModel(40, listOf("c", "a", "b"), listOf("a" to 10, "b" to 10, "c" to 10)),
+            rev = "peer1",
+        )
+        lane.model = orderedModel(20, listOf("b", "a", "c"), listOf("a" to 10, "b" to 10, "c" to 10))
+        store.clock += 60_000
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertEquals(listOf("c", "a", "b"), orderOf(lane.model)) // theirs newer -> adopt server order
+    }
+
+    @Test
+    fun mergedOrderPrunedToLiveMembership() = runBlocking {
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(10, listOf("a", "b"), listOf("a" to 10, "b" to 10)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        // peer order names a uuid that is not (or no longer) a live entry -> it must not survive
+        prime(
+            server,
+            LaneWire.FILTER_SETTINGS,
+            orderedModel(20, listOf("b", "ghost", "a"), listOf("a" to 10, "b" to 10)),
+            rev = "peer1",
+        )
+        store.clock += 60_000
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertEquals(listOf("b", "a"), orderOf(lane.model))
+    }
+
+    @Test
+    fun peerTombstoneRemovesUuidFromOwnOrder() = runBlocking {
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(10, listOf("a", "b"), listOf("a" to 10, "b" to 10)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        // peer deletes 'a' outright (tombstone) and its order array no longer names it
+        prime(
+            server,
+            LaneWire.FILTER_SETTINGS,
+            orderedModel(20, listOf("b"), listOf("a" to 20, "b" to 10), deleted = setOf("a")),
+            rev = "peer1",
+        )
+        store.clock += 60_000
+        e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertEquals(listOf("b"), orderOf(lane.model))
+    }
 }

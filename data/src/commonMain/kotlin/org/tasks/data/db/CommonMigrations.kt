@@ -7,6 +7,7 @@ import org.tasks.data.UUIDHelper
 import org.tasks.data.entity.CaldavAccount.Companion.TYPE_LOCAL
 import org.tasks.data.entity.TagData
 import org.tasks.data.getTextOrNull
+import org.tasks.time.DateTimeUtils2
 
 object CommonMigrations {
     val MIGRATION_92_93 = object : Migration(92, 93) {
@@ -173,6 +174,26 @@ object CommonMigrations {
         }
     }
 
+    /**
+     * settings-sync M1d.1 (DD6): per-entry LWW stamp on filter rows.
+     * Plain ALTER (additive, no indices/FK on `filters` — R3); backfill stamps every existing
+     * row with migration time (a single shared stamp is honest: nothing modified them since).
+     * Stamping of subsequent writes happens in Kotlin at the write sites, not via trigger —
+     * the lane applier must write rows with the SERVER's ts without bumping it (DD5 echo
+     * suppression), which a trigger cannot distinguish from a user edit.
+     */
+    val MIGRATION_101_102 = object : Migration(101, 102) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                "ALTER TABLE `filters` ADD COLUMN `ts` INTEGER NOT NULL DEFAULT 0"
+            )
+            connection.prepare("UPDATE `filters` SET `ts` = ?").use { statement ->
+                statement.bindLong(1, DateTimeUtils2.currentTimeMillis())
+                statement.step()
+            }
+        }
+    }
+
     val all: Array<Migration> = arrayOf(
         MIGRATION_92_93,
         MIGRATION_94_95,
@@ -182,5 +203,6 @@ object CommonMigrations {
         MIGRATION_98_99,
         MIGRATION_99_100,
         MIGRATION_100_101,
+        MIGRATION_101_102,
     )
 }

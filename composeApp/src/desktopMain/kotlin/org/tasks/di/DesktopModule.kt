@@ -298,7 +298,7 @@ actual fun platformModule(): Module = module {
         )
     }
     single { DatabaseTasksApi(engine = get(), writer = get()) }
-    single { DatabaseFiltersApi(filterDao = get(), engine = get(), preferences = get(), codec = get(), provider = get(), taskListMetadataDao = get()) }
+    single { DatabaseFiltersApi(filterDao = get(), engine = get(), preferences = get(), codec = get(), provider = get(), taskListMetadataDao = get(), tombstones = get()) }
     single {
         DesktopMcpServerController(
             preferences = get(),

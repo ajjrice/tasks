@@ -45,6 +45,7 @@ import org.tasks.filters.TagFilter
 import org.tasks.caldav.metadata.TagMetadataSync
 import org.tasks.sync.SyncAdapters
 import org.tasks.sync.SyncSource
+import org.tasks.time.DateTimeUtils2
 import org.tasks.injection.ThemedInjectingAppCompatActivity
 import org.tasks.preferences.Preferences
 import javax.inject.Inject
@@ -159,7 +160,7 @@ class NavigationDrawerCustomization : ThemedInjectingAppCompatActivity(), Toolba
         return if (item.itemId == R.id.reset_sort) {
             firebase.logEvent(R.string.event_settings_click, R.string.param_type to "drawer_reset")
             lifecycleScope.launch {
-                filterDao.resetOrders()
+                filterDao.resetOrders(DateTimeUtils2.currentTimeMillis())
                 caldavDao.resetOrders()
                 tagDataDao.resetOrders()
                 locationDao.resetOrders()
@@ -263,7 +264,7 @@ class NavigationDrawerCustomization : ThemedInjectingAppCompatActivity(), Toolba
             when (filter) {
                 is CaldavFilter -> caldavDao.setOrder(filter.calendar.id, order)
                 is TagFilter -> tagDataDao.setOrder(filter.tagData.id!!, order)
-                is CustomFilter -> filterDao.setOrder(filter.id, order)
+                is CustomFilter -> filterDao.setOrder(filter.id, order, DateTimeUtils2.currentTimeMillis())
                 is PlaceFilter -> locationDao.setOrder(filter.place.id, order)
             }
         }

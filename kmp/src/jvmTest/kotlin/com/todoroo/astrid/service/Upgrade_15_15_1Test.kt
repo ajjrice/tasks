@@ -23,8 +23,9 @@ class Upgrade_15_15_1Test {
         override suspend fun insert(filter: Filter): Long = 0
         override suspend fun getFilters(): List<Filter> = filters
         override suspend fun getById(id: Long): Filter? = filters.firstOrNull { it.id == id }
-        override suspend fun resetOrders() = Unit
-        override suspend fun setOrder(id: Long, order: Int) = Unit
+        override suspend fun getByUuid(uuid: String): Filter? = filters.firstOrNull { it.uuid == uuid }
+        override suspend fun resetOrders(ts: Long) = Unit
+        override suspend fun setOrder(id: Long, order: Int, ts: Long) = Unit
     }
 
     private val sortMode = intPreferencesKey("filter_sort_custom_7_sort_mode")

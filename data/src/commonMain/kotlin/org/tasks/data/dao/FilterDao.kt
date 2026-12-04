@@ -31,9 +31,16 @@ interface FilterDao {
     @Query("SELECT * FROM filters WHERE _id = :id LIMIT 1")
     suspend fun getById(id: Long): Filter?
 
-    @Query("UPDATE filters SET f_order = $NO_ORDER")
-    suspend fun resetOrders()
+    @Query("SELECT * FROM filters WHERE uuid = :uuid LIMIT 1")
+    suspend fun getByUuid(uuid: String): Filter?
 
-    @Query("UPDATE filters SET f_order = :order WHERE _id = :id")
-    suspend fun setOrder(id: Long, order: Int)
+    // settings-sync DD6: reorder is a modification — writers pass the stamp explicitly.
+    // The lane applier re-applies server order with the row's existing ts, which keeps a pure
+    // adoption content-identical to the server blob (DD5 echo suppression). A DB trigger cannot
+    // distinguish those two intents, hence explicit stamping.
+    @Query("UPDATE filters SET f_order = $NO_ORDER, ts = :ts")
+    suspend fun resetOrders(ts: Long)
+
+    @Query("UPDATE filters SET f_order = :order, ts = :ts WHERE _id = :id")
+    suspend fun setOrder(id: Long, order: Int, ts: Long)
 }
