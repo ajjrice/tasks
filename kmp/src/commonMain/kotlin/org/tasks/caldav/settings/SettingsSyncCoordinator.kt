@@ -44,9 +44,7 @@ class SettingsSyncCoordinator(
             lanes += FilterSettingsLane(filterDao, resolver, filterTombstones, syncLog)
         }
         if (designations.storeAccountId(LaneWire.LIST_VIEW_SETTINGS) == accountId) {
-            val viewValidator = DaoViewKeyValidator(caldavDao, filterDao)
-            viewValidator.refresh()
-            lanes += ViewSettingsLane(tasksPreferences, viewValidator, ViewTombstones(tasksPreferences), syncLog)
+            lanes += ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog)
         }
         if (lanes.isEmpty()) return
 

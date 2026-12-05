@@ -49,6 +49,12 @@ object CommonUpgrades {
                 Upgrade_15_15_2(database.caldavDao(), it)
             }
         },
+        // Settings-sync M2c GC: orphaned view keys whose owner is verifiably gone
+        tasksPreferences?.let {
+            UpgradeStep(Upgrade_15_15_3.VERSION) {
+                Upgrade_15_15_3(database.caldavDao(), database.filterDao(), it)
+            }
+        },
     )
 }
 

@@ -14,42 +14,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import org.tasks.data.dao.CaldavDao
-import org.tasks.data.dao.FilterDao
-import org.tasks.data.entity.Task
 import org.tasks.preferences.FilterPreferences
 import org.tasks.preferences.TasksPreferences
-
-/**
- * Live-DAO snapshot of the identities view entries may reference. Refreshed once per sync pass
- * (membership is stable within a pass), mirroring [DaoFilterRefResolver]'s pattern — the codec
- * surface here stays non-suspend.
- */
-interface ViewKeyValidator {
-    /** uuids of existing custom filters (identity-bearing rows only). */
-    val filterUuids: Set<String>
-
-    /** uuids of existing CalDAV lists (identity-bearing rows only). */
-    val calendarUuids: Set<String>
-
-    suspend fun refresh()
-}
-
-class DaoViewKeyValidator(
-    private val caldavDao: CaldavDao,
-    private val filterDao: FilterDao,
-) : ViewKeyValidator {
-    override var filterUuids: Set<String> = emptySet()
-    override var calendarUuids: Set<String> = emptySet()
-
-    override suspend fun refresh() {
-        filterUuids = filterDao.getFilters().mapNotNull { it.uuid }.toSet()
-        calendarUuids = caldavDao.getCalendars()
-            .mapNotNull { it.uuid }
-            .filter { it != Task.NO_UUID }
-            .toSet()
-    }
-}
 
 /**
  * List view-settings lane (SPEC D2 scope item #2, M2). Per-list sort/group state travels as an
@@ -61,6 +27,14 @@ class DaoViewKeyValidator(
  * payload carries only keys actually present — never materialised defaults — and entries with no
  * stored keys at all are omitted (ts=0/absent means "adopt server", R6 §6 hard-problem 2).
  *
+ * Validation is SHAPE-only, never owner-existence (M2c live finding, 2026-12-05): an entry whose
+ * filter/calendar is not (yet) present locally stays inert keys — harmless — while refusing it
+ * would open a zero-loss violation: the applier's refusal makes the re-derived local model differ
+ * from the merge result, the engine pushes the pruned model, and a device holding a one-pass-stale
+ * identity snapshot DELETES another device's live entry (identity lives in the rekeyed uuid keys,
+ * not in validator membership; Upgrade_15_15_3 sweeps owner-verified-gone legacy keys at migration).
+ * Only corruption is refused: unknown suffix, wrong value type, empty key tail.
+ *
  * Deletions travel as tombstones (G1): the teardown choke point [FilterPreferences.delete]
  * stamps a [ViewTombstones] sidecar entry before dropping keys (list/account/filter/place
  * deletion — all user intent), localModel emits them inline (`deleted: true`), and the applier
@@ -71,13 +45,12 @@ class DaoViewKeyValidator(
  * through [FilterPreferences] — and writes the entry's server `ts` as the local stamp, so adopting
  * server content leaves the re-derived model byte-identical to the blob.
  *
- * Shapes outside the allowlist (debug-filter titles, `unknown_<hash>`, pre-rekey `list_<account>_…`
- * orphans) are refused on both sides: never pushed, never applied, and cleaned up locally when
- * their owner is verifiably gone.
+ * Shapes outside the allowlist (pre-rekey `list_<account>_…` residue is rekeyed or swept by
+ * Upgrade_15_15_3; keys under other prefixes never carry the `filter_sort_` namespace) are
+ * invisible: never pushed, never applied.
  */
 class ViewSettingsLane(
     private val tasksPreferences: TasksPreferences,
-    private val validator: ViewKeyValidator,
     private val tombstones: ViewTombstones,
     private val syncLog: SettingsSyncLog,
 ) : SettingsLane {
@@ -112,7 +85,7 @@ class ViewSettingsLane(
         }
         val entries = buildJsonArray {
             grouped.forEach { (filterKey, values) ->
-                if (!isAcceptedKey(filterKey)) return@forEach
+                if (!isAcceptedShape(filterKey)) return@forEach
                 add(
                     buildJsonObject {
                         put("uuid", filterKey)
@@ -166,7 +139,7 @@ class ViewSettingsLane(
             val entry = element as? JsonObject ?: return@forEach
             val filterKey = (entry["uuid"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
             if (isTrueFlag(entry[LaneBlobs.DELETED_KEY])) return@forEach
-            if (!isAcceptedKey(filterKey)) {
+            if (!isAcceptedShape(filterKey)) {
                 warn("entry '$filterKey': unaccepted key shape — skipped")
                 return@forEach
             }
@@ -229,22 +202,17 @@ class ViewSettingsLane(
         element is JsonPrimitive && !element.isString && element.content == "true"
 
     /**
-     * Allowlist (R6 §4): stable filter-key shapes only, and for `custom_`/`list_` the owner must
-     * exist right now — a reference to a deleted filter/calendar is garbage: never pushed, never
-     * applied. Server-side residue dies in the entries merge (localModel absence = deletion, and
-     * an entry nobody defends converges to removed); local residue is inert and inherits nothing.
+     * Allowlist (R6 §4): the five stable filter-key shapes, tail non-empty. No owner-existence
+     * check — see class kdoc for the zero-loss argument; migration (Upgrade_15_15_3) owns
+     * owner-verified cleanup. Suffix/type validation elsewhere refuses corruption.
      */
-    private fun isAcceptedKey(filterKey: String): Boolean = when {
-        filterKey.startsWith("custom_") ->
-            filterKey.removePrefix("custom_") in validator.filterUuids
-        filterKey.startsWith("list_") ->
-            filterKey.removePrefix("list_") in validator.calendarUuids
-        filterKey.startsWith("place_") || filterKey.startsWith("tag_") ->
-            filterKey.length > 6
-        filterKey.startsWith("builtin_") ->
-            filterKey.removePrefix("builtin_") in BUILTIN_NAMES
-        else -> false
-    }
+    private fun isAcceptedShape(filterKey: String): Boolean =
+        (filterKey.startsWith("custom_") ||
+            filterKey.startsWith("list_") ||
+            filterKey.startsWith("place_") ||
+            filterKey.startsWith("tag_") ||
+            filterKey.startsWith("builtin_")) &&
+            filterKey.substringAfter('_').isNotEmpty()
 
     /** Splits `<filterKey>_<suffix>` using the closed suffix set (filter keys may contain underscores). */
     private fun parse(tail: String): Pair<String, String>? {
@@ -263,19 +231,5 @@ class ViewSettingsLane(
 
     companion object {
         private const val PREFIX = "${FilterPreferences.KEY_PREFIX}_"
-
-        /** Static builtin filter names from org.tasks.filters.key() — identical on every device. */
-        val BUILTIN_NAMES = setOf(
-            "my_tasks",
-            "pick_all",
-            "today",
-            "recently_modified",
-            "timer",
-            "snoozed",
-            "notifications",
-            "search",
-            "pick_search",
-            "empty",
-        )
     }
 }

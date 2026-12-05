@@ -24,21 +24,13 @@ import org.tasks.InMemoryDataStore
 import org.tasks.preferences.FilterPreferences
 import org.tasks.preferences.TasksPreferences
 
-class FakeViewKeyValidator(
-    override var filterUuids: Set<String> = emptySet(),
-    override var calendarUuids: Set<String> = emptySet(),
-) : ViewKeyValidator {
-    override suspend fun refresh() = Unit
-}
-
 class ViewSettingsLaneTest {
 
     private val store = InMemoryDataStore()
     private val prefs = TasksPreferences(store)
-    private val validator = FakeViewKeyValidator()
     private val log = SettingsSyncLog()
     private val tombstones = ViewTombstones(prefs)
-    private val lane = ViewSettingsLane(prefs, validator, tombstones, log)
+    private val lane = ViewSettingsLane(prefs, tombstones, log)
 
     private suspend fun setInt(name: String, value: Int) = prefs.set(intPreferencesKey(name), value)
     private suspend fun setBool(name: String, value: Boolean) = prefs.set(booleanPreferencesKey(name), value)
@@ -49,7 +41,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun entriesCarryOnlyPresentKeysAndStamps() = runBlocking {
-        validator.filterUuids = setOf("abc")
         setInt("filter_sort_custom_abc_sort_mode", 2)
         setBool("filter_sort_custom_abc_completed_at_bottom", false)
         setTs("filter_sort_custom_abc_ts", 500)
@@ -74,7 +65,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun missingStampTravelsAsZero() = runBlocking {
-        validator.calendarUuids = setOf("111111")
         setInt("filter_sort_list_111111_sort_mode", 4)
         val model = lane.localModel()!!
         val entry = (model["entries"] as JsonArray).first() as JsonObject
@@ -83,7 +73,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun emptyOrStampOnlyStateIsNoModel() = runBlocking {
-        validator.filterUuids = setOf("abc")
         assertNull(lane.localModel())
         setTs("filter_sort_custom_abc_ts", 500) // stamp without keys says nothing
         assertNull(lane.localModel())
@@ -91,16 +80,15 @@ class ViewSettingsLaneTest {
 
     @Test
     fun allowlistShapes() = runBlocking {
-        validator.filterUuids = setOf("abc")
-        validator.calendarUuids = setOf("111111")
         setInt("filter_sort_custom_abc_sort_mode", 1) // owner exists: IN
-        setInt("filter_sort_custom_gone_sort_mode", 1) // owner deleted: OUT
+        setInt("filter_sort_custom_gone_sort_mode", 1) // owner absent: IN (shape is valid; identity lives in the uuid key)
         setInt("filter_sort_list_111111_sort_mode", 1) // IN
-        setInt("filter_sort_list_acct1_111111_sort_mode", 1) // pre-rekey orphan: OUT
-        setInt("filter_sort_builtin_today_sort_mode", 1) // static name: IN
-        setInt("filter_sort_builtin_bogus_sort_mode", 1) // unknown builtin: OUT
+        setInt("filter_sort_list_acct1_111111_sort_mode", 1) // pre-rekey residue: IN (inert until GC/rekey)
+        setInt("filter_sort_builtin_today_sort_mode", 1) // IN
+        setInt("filter_sort_builtin_bogus_sort_mode", 1) // future builtin name: IN (forward-compat passthrough)
         setInt("filter_sort_My Debug Filter_sort_mode", 1) // title shape: OUT
         setInt("filter_sort_unknown_12345_sort_mode", 1) // garbage shape: OUT
+        setInt("filter_sort_custom_", 1) // empty tail: OUT (no suffix at all)
         setInt("filter_sort_place_uid7_sort_mode", 1) // pass-through
         setInt("filter_sort_tag_remote9_sort_mode", 1) // pass-through
 
@@ -109,14 +97,22 @@ class ViewSettingsLaneTest {
             .map { ((it as JsonObject)["uuid"] as JsonPrimitive).content }
             .toSet()
         assertEquals(
-            setOf("custom_abc", "list_111111", "builtin_today", "place_uid7", "tag_remote9"),
+            setOf(
+                "custom_abc",
+                "custom_gone",
+                "list_111111",
+                "list_acct1_111111",
+                "builtin_today",
+                "builtin_bogus",
+                "place_uid7",
+                "tag_remote9",
+            ),
             keys,
         )
     }
 
     @Test
     fun underscoresInsideFilterKeyParseViaClosedSuffixSet() = runBlocking {
-        validator.calendarUuids = setOf("MTVj_6g_iScy")
         setBool("filter_sort_list_MTVj_6g_iScy_completed_at_bottom", true)
         setTs("filter_sort_list_MTVj_6g_iScy_ts", 77)
         val model = lane.localModel()!!
@@ -140,7 +136,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyWritesValuesAndServerStamp() = runBlocking {
-        validator.filterUuids = setOf("abc")
         lane.applyMerged(
             buildJsonObject {
                 put(
@@ -159,7 +154,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyIsFullEntryReplaceRemovingStaleKeys() = runBlocking {
-        validator.filterUuids = setOf("abc")
         setInt("filter_sort_custom_abc_sort_mode", 9)
         setInt("filter_sort_custom_abc_group_mode", 8) // not in the entry -> must be removed
         lane.applyMerged(
@@ -177,7 +171,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyThenLocalModelIsByteCleanRoundTrip() = runBlocking {
-        validator.filterUuids = setOf("abc")
         val merged = buildJsonObject {
             put("version", 1)
             put("ts", 500L)
@@ -202,23 +195,27 @@ class ViewSettingsLaneTest {
     }
 
     @Test
-    fun applySkipsEntriesForMissingOwners() = runBlocking {
-        validator.filterUuids = emptySet()
+    fun applyAcceptsEntriesForUnknownOwners() = runBlocking {
+        // shape-only validation: the entry's filter is not (yet) present locally — keys land inert,
+        // and the model re-derives identically (no prune-push; M2c zero-loss fix)
         lane.applyMerged(
             buildJsonObject {
                 put(
                     "entries",
-                    buildJsonArray { add(entry("custom_gone", 500L) { put("sort_mode", 2) }) },
+                    buildJsonArray { add(entry("custom_notyet", 500L) { put("sort_mode", 2) }) },
                 )
             },
         )
-        assertNull(data()[intPreferencesKey("filter_sort_custom_gone_sort_mode")])
-        assertTrue(log.snapshot().any { it.text.contains("unaccepted key shape") })
+        assertEquals(2, data()[intPreferencesKey("filter_sort_custom_notyet_sort_mode")])
+        val model = lane.localModel()!!
+        val entry = (model["entries"] as JsonArray).first() as JsonObject
+        assertEquals("custom_notyet", (entry["uuid"] as JsonPrimitive).content)
+        assertEquals(500L, (entry["ts"] as JsonPrimitive).long)
+        assertTrue(log.snapshot().none { it.text.contains("unaccepted") })
     }
 
     @Test
     fun applyFailsClosedOnUnknownSuffixAndWrongType() = runBlocking {
-        validator.filterUuids = setOf("abc")
         lane.applyMerged(
             buildJsonObject {
                 put(
@@ -240,7 +237,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyRemovesStampWhenEntryCarriesNone() = runBlocking {
-        validator.filterUuids = setOf("abc")
         setTs("filter_sort_custom_abc_ts", 999)
         lane.applyMerged(
             buildJsonObject {
@@ -257,7 +253,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyIsIdempotent() = runBlocking {
-        validator.filterUuids = setOf("abc")
         val merged = buildJsonObject {
             put(
                 "entries",
@@ -282,7 +277,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun teardownExtensionStampsTombstoneAndModelEmitsIt() = runBlocking {
-        validator.calendarUuids = setOf("111111")
         setInt("filter_sort_list_111111_sort_mode", 2)
         setTs("filter_sort_list_111111_ts", 400)
         with(FilterPreferences.Companion) { prefs.delete("list_111111") }
@@ -307,7 +301,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun liveStateSuppressesStaleLocalTombstoneInModel() = runBlocking {
-        validator.filterUuids = setOf("abc")
         tombstones.put("custom_abc", 100)
         setInt("filter_sort_custom_abc_sort_mode", 2) // re-created after delete
         val model = lane.localModel()!!
@@ -349,7 +342,6 @@ class ViewSettingsLaneTest {
 
     @Test
     fun applyLiveEntryClearsLocalTombstone() = runBlocking {
-        validator.filterUuids = setOf("abc")
         tombstones.put("custom_abc", 100)
         lane.applyMerged(
             buildJsonObject {
