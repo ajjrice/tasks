@@ -33,6 +33,17 @@ class SettingsSyncCoordinator(
     private val refreshBroadcaster: RefreshBroadcaster? = null,
 ) {
 
+    /**
+     * D9 handshake gate: identity seeding is lane work — only accounts hosting a designated
+     * lane write list-uuid properties (DD8 designation doctrine; undesignated accounts stay
+     * byte-identical to pre-lane behavior). Adopting a server-published identity is always
+     * allowed: the value rides the existing home PROPFIND, so it costs no extra request.
+     */
+    suspend fun hostsAnyLane(account: CaldavAccount): Boolean {
+        val accountId = account.id ?: return false
+        return LaneWire.PAYLOAD_NAMES.any { designations.storeAccountId(it) == accountId }
+    }
+
     suspend fun syncLanes(account: CaldavAccount, client: CaldavClient, manual: Boolean) {
         val accountUuid = account.uuid ?: return
         val accountId = account.id ?: return

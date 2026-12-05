@@ -194,6 +194,23 @@ object CommonMigrations {
         }
     }
 
+    // D9 list identity: cross-device sync uuid + handshake flag + order stamp on calendars.
+    // No backfill: sync_uuid is seeded by the sync handshake (server adopt or local seed),
+    // and cdl_ts starts at 0 = "never ordered" — the ordering lane treats 0 as oldest ts.
+    val MIGRATION_102_103 = object : Migration(102, 103) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                "ALTER TABLE `caldav_lists` ADD COLUMN `cdl_sync_uuid` TEXT NOT NULL DEFAULT ''"
+            )
+            connection.execSQL(
+                "ALTER TABLE `caldav_lists` ADD COLUMN `cdl_synced` INTEGER NOT NULL DEFAULT 0"
+            )
+            connection.execSQL(
+                "ALTER TABLE `caldav_lists` ADD COLUMN `cdl_ts` INTEGER NOT NULL DEFAULT 0"
+            )
+        }
+    }
+
     val all: Array<Migration> = arrayOf(
         MIGRATION_92_93,
         MIGRATION_94_95,
@@ -204,5 +221,6 @@ object CommonMigrations {
         MIGRATION_99_100,
         MIGRATION_100_101,
         MIGRATION_101_102,
+        MIGRATION_102_103,
     )
 }

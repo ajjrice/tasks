@@ -49,6 +49,7 @@ import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.caldav_home_set_not_found
 import org.tasks.caldav.property.CalendarIcon
 import org.tasks.caldav.property.Invite
+import org.tasks.caldav.property.ListUuid
 import org.tasks.caldav.property.MetadataProbe
 import org.tasks.caldav.property.MetadataProbeVersion
 import org.tasks.caldav.property.OCInvite
@@ -316,6 +317,14 @@ open class CaldavClient(
             }
         }
 
+    /** D9 identity handshake: seed the collection's list-uuid dead property. */
+    suspend fun setListUuid(url: Url, uuid: String, onFailure: () -> Unit) =
+        withContext(Dispatchers.IO) {
+            with(DavResource(httpClient, url)) {
+                proppatch(ListUuid.NAME, uuid, onFailure)
+            }
+        }
+
     private fun getMkcolString(displayName: String, color: Int): String {
         val xml = XmlUtils.newSerializer()
         val stringWriter = StringWriter()
@@ -458,6 +467,7 @@ open class CaldavClient(
                     OCOwnerPrincipal.Factory(),
                     OCInvite.Factory(),
                     CalendarIcon.Factory,
+                    ListUuid.Factory,
                     TagMetadata.Factory,
                     TagMetadataVersion.Factory,
                     MetadataProbe.Factory,
@@ -488,6 +498,7 @@ open class CaldavClient(
             WebDAV.CurrentUserPrivilegeSet,
             WebDAV.CurrentUserPrincipal,
             CalendarIcon.NAME,
+            ListUuid.NAME,
         )
 
         suspend fun DavResource.proppatch(

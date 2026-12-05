@@ -43,9 +43,11 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.iCalendar.Companion.fromVtodo
 import org.tasks.caldav.metadata.TagMetadataSync
+import org.tasks.caldav.settings.ListIdentityHandshake
 import org.tasks.caldav.settings.SettingsSyncCoordinator
 import org.tasks.caldav.property.CalendarIcon
 import org.tasks.caldav.property.Invite
+import org.tasks.caldav.property.ListUuid
 import org.tasks.caldav.property.OCAccess
 import org.tasks.caldav.property.OCInvite
 import org.tasks.caldav.property.OCOwnerPrincipal
@@ -198,6 +200,9 @@ class CaldavSynchronizer(
                 taskDeleter.delete(calendar)
             }
         }
+        // D9 seeding is lane work (DD8): collections get list-uuid properties only where the
+        // account hosts a designated lane; identity adoption (free read) is unconditional.
+        val identitySeeding = settingsSync?.hostsAnyLane(account) == true
         val metadataPulled = if (tagMetadataSync.isPrimary(account)) {
             tagMetadataSync.pullMetadata(account, caldavClient)
         } else {
@@ -245,6 +250,14 @@ class CaldavSynchronizer(
                 caldavDao.update(calendar)
                 refreshBroadcaster.broadcastRefresh()
             }
+            // D9 identity handshake (no-op in steady state; seeds confirm via next-pass read-back)
+            handshakeListUuid(
+                caldavClient,
+                calendar,
+                resource.href.canonical(),
+                resource[ListUuid::class]?.uuid,
+                identitySeeding,
+            )
             resource
                 .principals(account, calendar)
                 .let { principalDao.deleteRemoved(calendar.id, it.map(PrincipalAccess::id)) }
@@ -267,6 +280,51 @@ class CaldavSynchronizer(
         // Settings lanes hitch the same pass (DD8); coordinator no-ops unless this account
         // hosts a designated lane, and lane failures are logged, never thrown.
         settingsSync?.syncLanes(account, caldavClient, manual)
+    }
+
+    /** Executes the D9 handshake decision for one calendar (see [ListIdentityHandshake]). */
+    private suspend fun handshakeListUuid(
+        caldavClient: CaldavClient,
+        calendar: CaldavCalendar,
+        href: Url,
+        serverUuid: String?,
+        allowSeed: Boolean,
+    ) {
+        when (
+            val action = ListIdentityHandshake.decide(
+                serverUuid = serverUuid,
+                localUuid = calendar.uuid ?: return,
+                syncUuid = calendar.syncUuid,
+                synced = calendar.synced,
+                readOnly = calendar.readOnly(),
+            )
+        ) {
+            ListIdentityHandshake.Action.None -> Unit
+            is ListIdentityHandshake.Action.Adopt -> {
+                calendar.syncUuid = action.uuid
+                calendar.synced = true
+                caldavDao.update(calendar)
+                if (action.warn) {
+                    Logger.w { "${calendar.name}: list-uuid divergence, adopting server identity" }
+                }
+            }
+            is ListIdentityHandshake.Action.Push -> {
+                if (!allowSeed) return
+                if (calendar.syncUuid != action.uuid) {
+                    calendar.syncUuid = action.uuid
+                    caldavDao.update(calendar)
+                }
+                caldavClient.setListUuid(href, action.uuid) {
+                    Logger.w { "${calendar.name}: list-uuid seed push failed" }
+                }
+            }
+            is ListIdentityHandshake.Action.SeedLocal -> {
+                if (!allowSeed) return
+                calendar.syncUuid = action.uuid
+                calendar.synced = true
+                caldavDao.update(calendar)
+            }
+        }
     }
 
     private suspend fun isDeletedRemotely(client: CaldavClient, calendar: CaldavCalendar): Boolean {

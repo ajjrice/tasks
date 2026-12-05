@@ -431,6 +431,62 @@ class CommonMigrationsTest {
         }
     }
 
+    // ---------- caldav_lists identity (settings-sync D9, 102→103) ----------
+
+    @Test
+    fun addsListIdentityColumns() {
+        migrate(102, 103, CommonMigrations.MIGRATION_102_103) {
+            insertCalendar(1, "Inbox", 0)
+            insertCalendar(2, "Garden", -1)
+        }.use { db ->
+            // fresh identity state: unseeded sync_uuid, unsynced, zero ts — handshake seeds later
+            assertEquals(listOf("1::0:0", "2::0:0"), db.calendarIdentity())
+            db.prepare("SELECT `cdl_name` FROM `caldav_lists` WHERE `cdl_id` = 2").use {
+                assertTrue(it.step())
+                assertEquals("Garden", it.getText(0)) // payload columns untouched
+            }
+        }
+    }
+
+    @Test
+    fun listIdentityChainFromStable98() {
+        // G4 rehearsal: the primary real-world path (stable installs) through every hop
+        migrateChain(
+            98,
+            103,
+            listOf(
+                CommonMigrations.MIGRATION_98_99,
+                CommonMigrations.MIGRATION_99_100,
+                CommonMigrations.MIGRATION_100_101,
+                CommonMigrations.MIGRATION_101_102,
+                CommonMigrations.MIGRATION_102_103,
+            ),
+        ) {
+            insertCalendar(5, "Chained", 2)
+        }.use { db ->
+            assertEquals(listOf("5::0:0"), db.calendarIdentity())
+            assertTrue(db.filterIdAndTs().isEmpty()) // filter hops still healthy in the same pass
+        }
+    }
+
+    private fun SQLiteConnection.insertCalendar(id: Long, name: String?, order: Int) {
+        prepare("INSERT INTO `caldav_lists` (`cdl_id`, `cdl_name`, `cdl_color`, `cdl_order`, `cdl_access`, `cdl_last_sync`) VALUES (?, ?, 0, ?, 0, 0)")
+            .use {
+                it.bindLong(1, id)
+                if (name == null) it.bindNull(2) else it.bindText(2, name)
+                it.bindLong(3, order.toLong())
+                it.step()
+            }
+    }
+
+    private fun SQLiteConnection.calendarIdentity(): List<String> = buildList {
+        prepare("SELECT `cdl_id` || ':' || `cdl_sync_uuid` || ':' || `cdl_synced` || ':' || `cdl_ts` FROM `caldav_lists` ORDER BY `cdl_id`").use {
+            while (it.step()) {
+                add(it.getText(0))
+            }
+        }
+    }
+
     private fun SQLiteConnection.insertFilter(id: Long, title: String?, sql: String?, order: Int) {
         prepare("INSERT INTO `filters` (`_id`, `title`, `sql`, `values`, `criterion`, `f_color`, `f_icon`, `f_order`) VALUES (?, ?, ?, NULL, NULL, 0, NULL, ?)")
             .use {

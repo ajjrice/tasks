@@ -30,6 +30,21 @@ data class CaldavCalendar(
     @ColumnInfo(name = "cdl_order") val order: Int = NO_ORDER,
     @ColumnInfo(name = "cdl_access") var access: Int = ACCESS_OWNER,
     @ColumnInfo(name = "cdl_last_sync") val lastSync: Long = 0,
+    /**
+     * Cross-device identity (D9): adopted from the server's `{http://org.tasks/ns/}list-uuid`
+     * dead property when present, else seeded from [uuid] and pushed by the sync handshake.
+     * Empty until the handshake seeds it. Payload identity ONLY (DD11) — never used as a local
+     * join key; [uuid] remains the local handle and is never rewritten.
+     */
+    @ColumnInfo(name = "cdl_sync_uuid", defaultValue = "") var syncUuid: String = "",
+    /** Handshake complete: server copy of [syncUuid] confirmed present via PROPFIND read-back. */
+    @ColumnInfo(name = "cdl_synced", defaultValue = "0") var synced: Boolean = false,
+    /**
+     * Order-change stamp for the list-ordering lane (mirrors Filter.ts): stamped with
+     * DateTimeUtils2.currentTimeMillis() on USER order writes only; lane applier writes
+     * preserve the existing value.
+     */
+    @ColumnInfo(name = "cdl_ts", defaultValue = "0") var ts: Long = 0,
 ) : CommonParcelable {
     companion object {
         const val ACCESS_UNKNOWN = -1
