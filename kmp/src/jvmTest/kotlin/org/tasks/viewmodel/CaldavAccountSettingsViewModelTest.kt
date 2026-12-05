@@ -80,7 +80,7 @@ class CaldavAccountSettingsViewModelTest : DatabaseTest() {
     private fun viewModel() = createViewModel().also { viewModels.add(it) }
 
     @Test
-    fun `lanes render with only the implemented lane switchable`() = runBlocking {
+    fun `lanes render with only implemented lanes switchable`() = runBlocking {
         val account = insertAccount()
         val viewModel = viewModel()
         viewModel.setAccountId(account.id)
@@ -93,6 +93,11 @@ class CaldavAccountSettingsViewModelTest : DatabaseTest() {
         assertEquals(true, filter.enabled)
         assertEquals(false, filter.checked)
         assertEquals(LaneSummary.None, filter.summary)
+        rows.first { it.wireName == LaneWire.LIST_VIEW_SETTINGS }.let {
+            assertEquals(true, it.enabled)
+            assertEquals(false, it.checked)
+            assertEquals(LaneSummary.None, it.summary)
+        }
         rows.first { it.wireName == LaneWire.LIST_ORDERING }.let {
             assertEquals(false, it.enabled)
             assertEquals(false, it.checked)

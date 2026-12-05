@@ -16,6 +16,8 @@ import org.tasks.data.dao.TaskDao
 import org.tasks.data.dao.TaskDao.TaskCriteria.activeAndVisible
 import org.tasks.data.entity.Filter
 import org.tasks.data.entity.Task
+import org.tasks.preferences.FilterPreferences.Companion.delete
+import org.tasks.preferences.TasksPreferences
 import org.tasks.caldav.settings.FilterTombstones
 import org.tasks.time.DateTimeUtils2
 import org.tasks.data.sql.Field
@@ -46,6 +48,7 @@ class FilterSettingsViewModel(
     private val filterDao: FilterDao,
     private val taskDao: TaskDao,
     private val filterTombstones: FilterTombstones,
+    private val tasksPreferences: TasksPreferences,
     private val purchaseState: PurchaseState,
     isDark: Boolean,
     private val initialFilter: Filter?,
@@ -302,6 +305,8 @@ class FilterSettingsViewModel(
         initialFilter?.let { filter ->
             // G1 doctrine: deletions travel only as tombstones — record before the row vanishes.
             filter.uuid?.let { filterTombstones.put(it, DateTimeUtils2.currentTimeMillis()) }
+            // view-settings teardown: removes per-list sort keys + stamps the view tombstone
+            filter.uuid?.let { tasksPreferences.delete("custom_$it") }
             filterDao.delete(filter.id)
         }
         onCompleted()

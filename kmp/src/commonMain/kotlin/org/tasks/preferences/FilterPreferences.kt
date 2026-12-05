@@ -4,8 +4,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import kotlinx.coroutines.runBlocking
+import org.tasks.caldav.settings.ViewTombstones
 import org.tasks.time.DateTimeUtils2
 
+/**
+ * Per-list sort/group preferences for one filter key. User writes stamp a per-list timestamp
+ * (the view-settings lane's LWW clock); reads silently fall back to the global preference when a
+ * key was never set — absence is inheritance, never a value.
+ */
 class FilterPreferences(
     private val globalPreferences: QueryPreferences,
     private val tasksPreferences: TasksPreferences,
@@ -134,11 +140,24 @@ class FilterPreferences(
 
         fun tsKeyOf(filterKey: String) = "${KEY_PREFIX}_${filterKey}_$TS_SUFFIX"
 
+        /**
+         * View-settings teardown choke point: deleting a filter key's per-list state. Stamps the
+         * view-lane tombstone first (G1 doctrine — deletions travel only as tombstones; every
+         * caller here is user-intent: list/account deletion teardown, filter deletion, place
+         * deletion). The lane applier must NEVER route through this — it removes keys inside its
+         * own atomic entry writes.
+         */
         suspend fun TasksPreferences.delete(filterKey: String) {
+            ViewTombstones(this).put(filterKey, DateTimeUtils2.currentTimeMillis())
             removeByPrefix("${KEY_PREFIX}_${filterKey}_")
         }
 
         suspend fun TasksPreferences.delete(filterKeys: Collection<String>) {
+            if (filterKeys.isNotEmpty()) {
+                val ts = DateTimeUtils2.currentTimeMillis()
+                val tombstones = ViewTombstones(this)
+                filterKeys.forEach { tombstones.put(it, ts) }
+            }
             removeByPrefixes(filterKeys.map { "${KEY_PREFIX}_${it}_" })
         }
     }

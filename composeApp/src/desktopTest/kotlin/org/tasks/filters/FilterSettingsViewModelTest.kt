@@ -46,6 +46,9 @@ class FilterSettingsViewModelTest : DatabaseTest() {
         Dispatchers.resetMain()
     }
 
+    private val tasksPreferences =
+        org.tasks.preferences.TasksPreferences(org.tasks.InMemoryDataStore())
+
     private fun viewModel(
         initialFilter: Filter? = null,
         templateIndex: Int? = null,
@@ -54,9 +57,8 @@ class FilterSettingsViewModelTest : DatabaseTest() {
             filterCriteriaProvider = provider,
             filterDao = filterDao,
             taskDao = taskDao,
-            filterTombstones = org.tasks.caldav.settings.FilterTombstones(
-                org.tasks.preferences.TasksPreferences(org.tasks.InMemoryDataStore()),
-            ),
+            filterTombstones = org.tasks.caldav.settings.FilterTombstones(tasksPreferences),
+            tasksPreferences = tasksPreferences,
             purchaseState = mock<PurchaseState>(),
             isDark = false,
             initialFilter = initialFilter,

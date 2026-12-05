@@ -571,6 +571,7 @@ val coreModule: Module = module {
             filterDao = get(),
             taskDao = get(),
             filterTombstones = get(),
+            tasksPreferences = get(),
             purchaseState = get(),
             isDark = params.get(),
             // getOrNull: a null literal in parametersOf carries no type for Koin's

@@ -26,6 +26,7 @@ import org.tasks.filters.TextInputCriterion
 import org.tasks.filters.key
 import org.tasks.filters.sql
 import org.tasks.filters.values
+import org.tasks.preferences.FilterPreferences.Companion.delete
 import org.tasks.preferences.TasksPreferences
 
 class DatabaseFiltersApi(
@@ -305,6 +306,8 @@ class DatabaseFiltersApi(
             .mapNotNull { it.id }
         // G1 doctrine: deletions travel only as tombstones when the settings lane is live
         existing.uuid?.let { tombstones.put(it, org.tasks.time.DateTimeUtils2.currentTimeMillis()) }
+        // view-settings teardown: removes per-list sort keys + stamps the view tombstone
+        existing.uuid?.let { preferences.delete("custom_$it") }
         filterDao.delete(existing)
         return DeletionResult(id, pinnedBy)
     }
