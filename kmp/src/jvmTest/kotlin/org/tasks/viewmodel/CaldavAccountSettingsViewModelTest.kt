@@ -99,9 +99,9 @@ class CaldavAccountSettingsViewModelTest : DatabaseTest() {
             assertEquals(LaneSummary.None, it.summary)
         }
         rows.first { it.wireName == LaneWire.LIST_ORDERING }.let {
-            assertEquals(false, it.enabled)
+            assertEquals(true, it.enabled)
             assertEquals(false, it.checked)
-            assertEquals(LaneSummary.ComingSoon, it.summary)
+            assertEquals(LaneSummary.None, it.summary)
         }
     }
 

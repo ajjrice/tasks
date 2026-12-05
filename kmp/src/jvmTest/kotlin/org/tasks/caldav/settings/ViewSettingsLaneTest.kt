@@ -269,7 +269,7 @@ class ViewSettingsLaneTest {
     @Test
     fun wireNameAndPullBefore() {
         assertEquals(LaneWire.LIST_VIEW_SETTINGS, lane.wireName)
-        assertEquals(listOf(LaneWire.FILTER_SETTINGS), lane.pullBefore)
+        assertEquals(listOf(LaneWire.FILTER_SETTINGS, LaneWire.LIST_ORDERING), lane.pullBefore)
         assertEquals(LaneBlobs.Kind.ENTRIES, lane.kind)
     }
 

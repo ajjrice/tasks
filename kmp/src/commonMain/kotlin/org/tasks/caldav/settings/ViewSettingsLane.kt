@@ -57,7 +57,7 @@ class ViewSettingsLane(
 
     override val wireName: String = LaneWire.LIST_VIEW_SETTINGS
     override val kind: LaneBlobs.Kind = LaneBlobs.Kind.ENTRIES
-    override val pullBefore: List<String> = listOf(LaneWire.FILTER_SETTINGS)
+    override val pullBefore: List<String> = listOf(LaneWire.FILTER_SETTINGS, LaneWire.LIST_ORDERING)
 
     override suspend fun localModel(): JsonObject? {
         val snapshot = tasksPreferences.snapshot()

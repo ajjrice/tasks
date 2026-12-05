@@ -45,7 +45,7 @@ data class LaneSwitchPrompt(
  */
 val SETTINGS_LANES: List<SettingsLaneUi> = listOf(
     SettingsLaneUi(LaneWire.FILTER_SETTINGS, Res.string.lane_filter_settings, implemented = true),
-    SettingsLaneUi(LaneWire.LIST_ORDERING, Res.string.lane_list_ordering, implemented = false),
+    SettingsLaneUi(LaneWire.LIST_ORDERING, Res.string.lane_list_ordering, implemented = true),
     SettingsLaneUi(LaneWire.TASK_DEFAULTS, Res.string.lane_task_defaults, implemented = false),
     SettingsLaneUi(LaneWire.LIST_VIEW_SETTINGS, Res.string.lane_list_view_settings, implemented = true),
     SettingsLaneUi(LaneWire.SNOOZE_PRESETS, Res.string.lane_snooze_presets, implemented = false),

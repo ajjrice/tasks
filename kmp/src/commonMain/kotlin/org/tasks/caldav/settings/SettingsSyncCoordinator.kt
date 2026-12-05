@@ -57,6 +57,9 @@ class SettingsSyncCoordinator(
         if (designations.storeAccountId(LaneWire.LIST_VIEW_SETTINGS) == accountId) {
             lanes += ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog)
         }
+        if (designations.storeAccountId(LaneWire.LIST_ORDERING) == accountId) {
+            lanes += ListOrderingLane(caldavDao, accountUuid, syncLog)
+        }
         if (lanes.isEmpty()) return
 
         val principal = client.principal()

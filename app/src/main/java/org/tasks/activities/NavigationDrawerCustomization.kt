@@ -161,7 +161,7 @@ class NavigationDrawerCustomization : ThemedInjectingAppCompatActivity(), Toolba
             firebase.logEvent(R.string.event_settings_click, R.string.param_type to "drawer_reset")
             lifecycleScope.launch {
                 filterDao.resetOrders(DateTimeUtils2.currentTimeMillis())
-                caldavDao.resetOrders()
+                caldavDao.resetOrders(DateTimeUtils2.currentTimeMillis())
                 tagDataDao.resetOrders()
                 locationDao.resetOrders()
                 pushTagOrder()
@@ -262,7 +262,7 @@ class NavigationDrawerCustomization : ThemedInjectingAppCompatActivity(), Toolba
 
         private suspend fun setOrder(order: Int, filter: Filter) {
             when (filter) {
-                is CaldavFilter -> caldavDao.setOrder(filter.calendar.id, order)
+                is CaldavFilter -> caldavDao.setOrder(filter.calendar.id, order, DateTimeUtils2.currentTimeMillis())
                 is TagFilter -> tagDataDao.setOrder(filter.tagData.id!!, order)
                 is CustomFilter -> filterDao.setOrder(filter.id, order, DateTimeUtils2.currentTimeMillis())
                 is PlaceFilter -> locationDao.setOrder(filter.place.id, order)

@@ -108,7 +108,8 @@ class Upgrader @Inject constructor(
                 preferences.setBoolean(R.string.p_astrid_sort_enabled, true)
                 taskMover.migrateLocalTasks()
             },
-            step(V9_7) { caldavDao.resetOrders() },
+            // Migration reset, not user intent: stamp 0 so the ordering lane defers to server.
+            step(V9_7) { caldavDao.resetOrders(0L) },
             step(V9_7_3) {
                 Timber.d("Updating parents")
                 caldavDao.updateParents()

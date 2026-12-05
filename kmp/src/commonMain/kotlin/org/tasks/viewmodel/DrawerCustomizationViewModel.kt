@@ -297,7 +297,7 @@ open class DrawerCustomizationViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 filterDao.resetOrders(DateTimeUtils2.currentTimeMillis())
-                caldavDao.resetOrders()
+                caldavDao.resetOrders(DateTimeUtils2.currentTimeMillis())
                 tagDataDao.resetOrders()
                 locationDao.resetOrders()
                 pushTagOrder()
@@ -313,7 +313,7 @@ open class DrawerCustomizationViewModel(
 
     private suspend fun setOrder(item: DrawerCustomizationItem, order: Int) {
         when (item.type) {
-            DrawerItemType.LIST -> caldavDao.setOrder(item.id, order)
+            DrawerItemType.LIST -> caldavDao.setOrder(item.id, order, DateTimeUtils2.currentTimeMillis())
             DrawerItemType.TAG -> tagDataDao.setOrder(item.id, order)
             DrawerItemType.PLACE -> locationDao.setOrder(item.id, order)
             DrawerItemType.FILTER -> filterDao.setOrder(item.id, order, DateTimeUtils2.currentTimeMillis())

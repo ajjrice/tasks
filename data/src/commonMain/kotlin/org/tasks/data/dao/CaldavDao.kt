@@ -536,11 +536,24 @@ ORDER BY primary_sort
     """)
     internal abstract suspend fun getTasksToShift(calendar: String, parent: Long, from: Long, to: Long?): List<CaldavTaskContainer>
 
-    @Query("UPDATE caldav_lists SET cdl_order = $NO_ORDER")
-    abstract suspend fun resetOrders()
+    // settings-sync D8/D9: reorder is a modification — writers pass the stamp explicitly.
+    // The lane applier re-applies server order with the row's OWN unchanged ts, which keeps a
+    // pure adoption clean (DD5 echo suppression); user drags stamp currentTimeMillis().
+    @Query("UPDATE caldav_lists SET cdl_order = $NO_ORDER, cdl_ts = :ts")
+    abstract suspend fun resetOrders(ts: Long)
 
-    @Query("UPDATE caldav_lists SET cdl_order = :order WHERE cdl_id = :id")
-    abstract suspend fun setOrder(id: Long, order: Int)
+    @Query("UPDATE caldav_lists SET cdl_order = :order, cdl_ts = :ts WHERE cdl_id = :id")
+    abstract suspend fun setOrder(id: Long, order: Int, ts: Long)
+
+    /** M3 push-readiness: calendars whose D9 identity handshake is incomplete. */
+    @Query(
+        """
+SELECT COUNT(*) FROM caldav_lists
+WHERE cdl_account = :account
+  AND (cdl_synced = 0 OR cdl_sync_uuid = '')
+        """,
+    )
+    abstract suspend fun countUnsyncedCalendars(account: String): Int
 
     @Query("UPDATE tasks SET `order` = :order WHERE _id = :id")
     abstract suspend fun setTaskOrder(id: Long, order: Long?)
