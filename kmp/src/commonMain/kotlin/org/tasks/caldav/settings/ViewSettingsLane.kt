@@ -48,11 +48,19 @@ import org.tasks.preferences.TasksPreferences
  * Shapes outside the allowlist (pre-rekey `list_<account>_…` residue is rekeyed or swept by
  * Upgrade_15_15_3; keys under other prefixes never carry the `filter_sort_` namespace) are
  * invisible: never pushed, never applied.
+ *
+ * DD11 identity translation (M3c): `list_` owner keys embed the calendar's LOCAL uuid
+ * (per-install random — RISK-1). When a [listIdentity] resolver is supplied, `list_<cdl>` keys
+ * travel on the wire as `list_<sync>` (the D9 adopted identity) and are translated back at
+ * apply; un-adopted or unknown tails stand untranslated (inert on peers, heals after the
+ * handshake). All other owner prefixes (`custom_`, `tag_`, `place_`, `builtin_`) already carry
+ * stable identity and pass through untouched.
  */
 class ViewSettingsLane(
     private val tasksPreferences: TasksPreferences,
     private val tombstones: ViewTombstones,
     private val syncLog: SettingsSyncLog,
+    private val listIdentity: FilterRefResolver? = null,
 ) : SettingsLane {
 
     override val wireName: String = LaneWire.LIST_VIEW_SETTINGS
@@ -88,7 +96,7 @@ class ViewSettingsLane(
                 if (!isAcceptedShape(filterKey)) return@forEach
                 add(
                     buildJsonObject {
-                        put("uuid", filterKey)
+                        put("uuid", toWireKey(filterKey))
                         put("values", JsonObject(values))
                         put(LaneBlobs.TS_KEY, stamps[filterKey] ?: 0L)
                     },
@@ -103,7 +111,7 @@ class ViewSettingsLane(
                 if (grouped.containsKey(filterKey)) return@forEach
                 add(
                     buildJsonObject {
-                        put("uuid", filterKey)
+                        put("uuid", toWireKey(filterKey))
                         put(LaneBlobs.DELETED_KEY, true)
                         put(LaneBlobs.TS_KEY, ts)
                     },
@@ -130,14 +138,15 @@ class ViewSettingsLane(
         }
         // 1. Tombstones first: drop local keys (stamps included) and mirror into the sidecar so
         //    the next localModel re-derives the identical blob (DD5 echo suppression).
-        tombs.forEach { (filterKey, ts) ->
+        tombs.forEach { (wireKey, ts) ->
+            val filterKey = toLocalKey(wireKey)
             tasksPreferences.removeByPrefix("${FilterPreferences.KEY_PREFIX}_${filterKey}_")
             tombstones.put(filterKey, ts)
         }
         // 2. Live entries
         (merged["entries"] as? JsonArray ?: return).forEach { element ->
             val entry = element as? JsonObject ?: return@forEach
-            val filterKey = (entry["uuid"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+            val filterKey = toLocalKey((entry["uuid"] as? JsonPrimitive)?.contentOrNull ?: return@forEach)
             if (isTrueFlag(entry[LaneBlobs.DELETED_KEY])) return@forEach
             if (!isAcceptedShape(filterKey)) {
                 warn("entry '$filterKey': unaccepted key shape — skipped")
@@ -192,6 +201,7 @@ class ViewSettingsLane(
         // 3. Reap sidecar tombs the merge dropped entirely (deletion converged everywhere).
         val mergedKeys = (merged["entries"] as? JsonArray).orEmpty()
             .mapNotNull { ((it as? JsonObject)?.get("uuid") as? JsonPrimitive)?.contentOrNull }
+            .map { toLocalKey(it) }
             .toSet()
         tombstones.load().keys.forEach { filterKey ->
             if (filterKey !in mergedKeys) tombstones.remove(filterKey)
@@ -229,7 +239,31 @@ class ViewSettingsLane(
 
     private fun warn(text: String) = syncLog.warn(wireName, text)
 
+    /**
+     * DD11 encode side: `list_<cdl>` → `list_<sync>` when this device has adopted the D9
+     * identity; everything else (no resolver, other owner prefixes, un-adopted calendar)
+     * stands as-is — an inert local `list_<sync>` key (landed before adoption) also stands,
+     * which is what keeps echo suppression byte-clean.
+     */
+    private fun toWireKey(filterKey: String): String {
+        val identity = listIdentity ?: return filterKey
+        if (!filterKey.startsWith(LIST_OWNER_PREFIX)) return filterKey
+        val sync = identity.syncUuidForCalendar(filterKey.removePrefix(LIST_OWNER_PREFIX))
+            ?: return filterKey
+        return LIST_OWNER_PREFIX + sync
+    }
+
+    /** DD11 decode side: `list_<sync>` → `list_<cdl>` when this device owns the calendar. */
+    private fun toLocalKey(filterKey: String): String {
+        val identity = listIdentity ?: return filterKey
+        if (!filterKey.startsWith(LIST_OWNER_PREFIX)) return filterKey
+        val cdl = identity.calendarUuidForSyncUuid(filterKey.removePrefix(LIST_OWNER_PREFIX))
+            ?: return filterKey
+        return LIST_OWNER_PREFIX + cdl
+    }
+
     companion object {
         private const val PREFIX = "${FilterPreferences.KEY_PREFIX}_"
+        private const val LIST_OWNER_PREFIX = "list_"
     }
 }

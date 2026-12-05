@@ -54,6 +54,16 @@ interface FilterRefResolver {
 
     /** Whether a calendar with this uuid exists locally (hollow-ref warning at apply). */
     fun calendarExists(calendarUuid: String): Boolean
+
+    /**
+     * D9/DD11: the adopted cross-device identity for local calendar [calendarUuid], or null
+     * while the identity handshake is incomplete. List references carry the SYNC uuid on the
+     * wire — the per-install local uuid is meaningless on peers (RISK-1).
+     */
+    fun syncUuidForCalendar(calendarUuid: String): String? = null
+
+    /** D9/DD11: local calendar uuid adopted for wire [syncUuid], or null when unknown here. */
+    fun calendarUuidForSyncUuid(syncUuid: String): String? = null
 }
 
 object FilterRefCodec {
@@ -104,10 +114,16 @@ object FilterRefCodec {
                     if (acct == null) {
                         warnings += "list reference '$value' is not paired to a local account (dangling on the encoding device)"
                     }
+                    // DD11: the wire carries the D9 sync uuid; an un-adopted reference falls back
+                    // to the local id (hollow on peers, heals after the handshake + next push).
+                    val sync = resolver.syncUuidForCalendar(value)
+                    if (sync == null) {
+                        warnings += "list reference '$value' has no adopted cross-device identity yet (D9) — encoding local id"
+                    }
                     out[key] = buildJsonObject {
                         put(REF_KEY, REF_LIST)
                         if (acct != null) put(ACCT_KEY, acct)
-                        put(UUID_KEY, value)
+                        put(UUID_KEY, sync ?: value)
                     }
                 }
                 key == KEY_TAG || key == KEY_DUE_DATE || key == KEY_HIDE_UNTIL || key == KEY_IMPORTANCE ->
@@ -135,18 +151,12 @@ object FilterRefCodec {
                         }
                         val uuid = (element[UUID_KEY] as? JsonPrimitive)?.content
                             ?: return RefDecode.Rejected("list ref under '$key' has no uuid")
-                        if (!resolver.calendarExists(uuid)) {
-                            warnings += "list reference '$uuid' not found on this device — filter applies hollow (DD7)"
-                        }
-                        map[key] = uuid
+                        map[key] = translateToLocal(uuid, resolver, warnings)
                     }
                     // Tolerate a plain string (defensive; canonical writers emit the ref object).
                     is JsonPrimitive -> {
                         val uuid = element.content
-                        if (!resolver.calendarExists(uuid)) {
-                            warnings += "list reference '$uuid' not found on this device — filter applies hollow (DD7)"
-                        }
-                        map[key] = uuid
+                        map[key] = translateToLocal(uuid, resolver, warnings)
                     }
                     else -> return RefDecode.Rejected("malformed wire value under '$key'")
                 }
@@ -157,6 +167,24 @@ object FilterRefCodec {
             }
         }
         return RefDecode.Decoded(mapToSerializedString(map), warnings.toList())
+    }
+
+    /**
+     * DD11 payload-boundary translation: a wire list reference arrives as a D9 sync uuid (new
+     * writers) or a bare local uuid (pre-D9 blobs). A known sync uuid resolves to THIS device's
+     * local calendar uuid; anything else stands as-is and warns hollow when unmatched.
+     */
+    private fun translateToLocal(
+        wireUuid: String,
+        resolver: FilterRefResolver,
+        warnings: MutableList<String>,
+    ): String {
+        val local = resolver.calendarUuidForSyncUuid(wireUuid)
+        if (local != null) return local
+        if (!resolver.calendarExists(wireUuid)) {
+            warnings += "list reference '$wireUuid' not found on this device — filter applies hollow (DD7)"
+        }
+        return wireUuid
     }
 
     /**

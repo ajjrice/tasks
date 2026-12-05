@@ -15,13 +15,24 @@ import org.tasks.data.dao.CaldavDao
 class DaoFilterRefResolver(private val caldavDao: CaldavDao) : FilterRefResolver {
 
     private var accountByCalendar: Map<String, String> = emptyMap()
+    private var cdlToSync: Map<String, String> = emptyMap()
+    private var syncToCdl: Map<String, String> = emptyMap()
 
     suspend fun refresh() {
-        accountByCalendar = caldavDao.getCalendars().mapNotNull { calendar ->
+        val calendars = caldavDao.getCalendars()
+        accountByCalendar = calendars.mapNotNull { calendar ->
             val uuid = calendar.uuid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val account = calendar.account?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             uuid to account
         }.toMap()
+        // D9 identity snapshot (DD11): only completed handshakes translate; everything else
+        // falls back to the local id (encode warning) or lands hollow (decode warning).
+        cdlToSync = calendars.mapNotNull { calendar ->
+            val uuid = calendar.uuid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (!calendar.synced || calendar.syncUuid.isEmpty()) return@mapNotNull null
+            uuid to calendar.syncUuid
+        }.toMap()
+        syncToCdl = cdlToSync.entries.associate { (cdl, sync) -> sync to cdl }
     }
 
     override fun accountUuidForCalendar(calendarUuid: String): String? =
@@ -29,4 +40,10 @@ class DaoFilterRefResolver(private val caldavDao: CaldavDao) : FilterRefResolver
 
     override fun calendarExists(calendarUuid: String): Boolean =
         accountByCalendar.containsKey(calendarUuid)
+
+    override fun syncUuidForCalendar(calendarUuid: String): String? =
+        cdlToSync[calendarUuid]
+
+    override fun calendarUuidForSyncUuid(syncUuid: String): String? =
+        syncToCdl[syncUuid]
 }

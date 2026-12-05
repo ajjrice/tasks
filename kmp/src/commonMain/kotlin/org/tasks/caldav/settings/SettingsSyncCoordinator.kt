@@ -49,13 +49,21 @@ class SettingsSyncCoordinator(
         val accountId = account.id ?: return
 
         val lanes = mutableListOf<SettingsLane>()
-        if (designations.storeAccountId(LaneWire.FILTER_SETTINGS) == accountId) {
-            val resolver = DaoFilterRefResolver(caldavDao)
-            resolver.refresh()
-            lanes += FilterSettingsLane(filterDao, resolver, filterTombstones, syncLog)
+        // D9/DD11 identity snapshot shared by the filter codec and the view lane owner-key
+        // translation; refreshed once per pass (the collection loop with the D9 handshake has
+        // already run when this executes — SettingsSyncCoordinator hitches after it, DD8).
+        val needsIdentity = designations.storeAccountId(LaneWire.FILTER_SETTINGS) == accountId ||
+            designations.storeAccountId(LaneWire.LIST_VIEW_SETTINGS) == accountId
+        val identity = if (needsIdentity) {
+            DaoFilterRefResolver(caldavDao).also { it.refresh() }
+        } else {
+            null
+        }
+        if (designations.storeAccountId(LaneWire.FILTER_SETTINGS) == accountId && identity != null) {
+            lanes += FilterSettingsLane(filterDao, identity, filterTombstones, syncLog)
         }
         if (designations.storeAccountId(LaneWire.LIST_VIEW_SETTINGS) == accountId) {
-            lanes += ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog)
+            lanes += ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog, identity)
         }
         if (designations.storeAccountId(LaneWire.LIST_ORDERING) == accountId) {
             lanes += ListOrderingLane(caldavDao, accountUuid, syncLog)

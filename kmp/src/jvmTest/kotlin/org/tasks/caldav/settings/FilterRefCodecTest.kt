@@ -24,9 +24,12 @@ class FilterRefCodecTest {
     private class FakeResolver(
         private val accounts: Map<String, String> = mapOf("cal-1" to "acct-A"),
         private val localCalendars: Set<String> = setOf("cal-1"),
+        private val sync: Map<String, String> = emptyMap(),
     ) : FilterRefResolver {
         override fun accountUuidForCalendar(calendarUuid: String): String? = accounts[calendarUuid]
         override fun calendarExists(calendarUuid: String): Boolean = calendarUuid in localCalendars
+        override fun syncUuidForCalendar(calendarUuid: String): String? = sync[calendarUuid]
+        override fun calendarUuidForSyncUuid(syncUuid: String): String? = sync.entries.firstOrNull { it.value == syncUuid }?.key
     }
 
     private fun encoded(vararg pairs: Pair<String, String>): RefEncode.Encoded {
@@ -51,6 +54,45 @@ class FilterRefCodecTest {
         dec as RefDecode.Decoded
         assertEquals(emptyList<String>(), dec.warnings)
         assertEquals(mapOf("caldav" to "cal-1"), mapFromSerializedString(dec.valuesBlob))
+    }
+
+    @Test
+    fun syncAdoptedReferenceTravelsAsSyncUuid() {
+        val resolver = FakeResolver(sync = mapOf("cal-1" to "sync-9"))
+        val blob = mapToSerializedString(mapOf("caldav" to "cal-1"))
+        val enc = FilterRefCodec.encodeValues(blob, resolver) as RefEncode.Encoded
+        val wire = enc.values["caldav"] as JsonObject
+        assertEquals("sync-9", wire["uuid"]!!.toString().trim('"'))
+        assertTrue(enc.warnings.isEmpty())
+
+        // peer device with its OWN local uuid behind the same adopted identity resolves it
+        val peer = FakeResolver(
+            accounts = mapOf("cal-B" to "acct-A"),
+            localCalendars = setOf("cal-B"),
+            sync = mapOf("cal-B" to "sync-9"),
+        )
+        val dec = FilterRefCodec.decodeValues(enc.values, peer) as RefDecode.Decoded
+        assertEquals(emptyList<String>(), dec.warnings)
+        assertEquals(mapOf("caldav" to "cal-B"), mapFromSerializedString(dec.valuesBlob))
+    }
+
+    @Test
+    fun unadoptedReferenceEncodesLocalIdWithWarning() {
+        val blob = mapToSerializedString(mapOf("caldav" to "cal-1"))
+        val enc = FilterRefCodec.encodeValues(blob, FakeResolver()) as RefEncode.Encoded
+        val wire = enc.values["caldav"] as JsonObject
+        assertEquals("cal-1", wire["uuid"]!!.toString().trim('"'))
+        assertTrue(enc.warnings.any { "cross-device identity" in it })
+    }
+
+    @Test
+    fun unknownSyncUuidLandsHollow() {
+        val blob = mapToSerializedString(mapOf("caldav" to "cal-1"))
+        val enc = FilterRefCodec.encodeValues(blob, FakeResolver(sync = mapOf("cal-1" to "sync-9"))) as RefEncode.Encoded
+        // device without the calendar (or its handshake) at all: stands as-is + hollow warning
+        val dec = FilterRefCodec.decodeValues(enc.values, FakeResolver(localCalendars = emptySet())) as RefDecode.Decoded
+        assertEquals(mapOf("caldav" to "sync-9"), mapFromSerializedString(dec.valuesBlob))
+        assertTrue(dec.warnings.any { "hollow" in it })
     }
 
     @Test
@@ -99,12 +141,14 @@ class FilterRefCodecTest {
 
     @Test
     fun placeKeyDroppedWithWarning() {
-        val enc = encoded("place" to "local-place-uid", "caldav" to "cal-1")
+        // cal-1 carries its adopted D9 identity so the only warning left is the place drop
+        val blob = mapToSerializedString(mapOf<String, Any>("place" to "local-place-uid", "caldav" to "cal-1"))
+        val enc = FilterRefCodec.encodeValues(blob, FakeResolver(sync = mapOf("cal-1" to "sync-1"))) as RefEncode.Encoded
         assertFalse("place" in enc.values)
         assertEquals(1, enc.warnings.size)
         assertTrue(enc.warnings[0].contains("place"))
         val dec = FilterRefCodec.decodeValues(enc.values, FakeResolver()) as RefDecode.Decoded
-        assertEquals(mapOf("caldav" to "cal-1"), mapFromSerializedString(dec.valuesBlob))
+        assertEquals(mapOf("caldav" to "sync-1"), mapFromSerializedString(dec.valuesBlob))
     }
 
     @Test
@@ -118,7 +162,10 @@ class FilterRefCodecTest {
     fun unpairedCalendarEncodesWithWarningButNotRefusal() {
         val blob = mapToSerializedString(mapOf<String, Any>("caldav" to "cal-unknown"))
         val result = FilterRefCodec.encodeValues(blob, FakeResolver()) as RefEncode.Encoded
-        assertEquals(1, result.warnings.size)
+        // unknown calendar: unpaired AND without adopted D9 identity — two warnings, no refusal
+        assertEquals(2, result.warnings.size)
+        assertTrue(result.warnings.any { "not paired" in it })
+        assertTrue(result.warnings.any { "cross-device identity" in it })
         val wire = result.values["caldav"] as JsonObject
         assertNull(wire["acct"]) // unpaired: no account pairing available on this device
         assertEquals("cal-unknown", (wire["uuid"] as JsonPrimitive).content)

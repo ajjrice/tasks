@@ -273,6 +273,92 @@ class ViewSettingsLaneTest {
         assertEquals(LaneBlobs.Kind.ENTRIES, lane.kind)
     }
 
+    // ---------- DD11 identity translation (M3c) ----------
+
+    private class StubIdentity(private val cdlToSync: Map<String, String>) : FilterRefResolver {
+        override fun accountUuidForCalendar(calendarUuid: String): String? =
+            if (calendarUuid in cdlToSync) "acct-A" else null
+
+        override fun calendarExists(calendarUuid: String): Boolean = calendarUuid in cdlToSync
+        override fun syncUuidForCalendar(calendarUuid: String): String? = cdlToSync[calendarUuid]
+        override fun calendarUuidForSyncUuid(syncUuid: String): String? =
+            cdlToSync.entries.firstOrNull { it.value == syncUuid }?.key
+    }
+
+    @Test
+    fun listOwnerKeysTravelAsAdoptedSyncUuid() = runBlocking {
+        setInt("filter_sort_list_calA_sort_mode", 2)
+        setTs("filter_sort_list_calA_ts", 500)
+        setInt("filter_sort_list_calB_sort_mode", 1) // B never adopted the D9 handshake
+        setTs("filter_sort_list_calB_ts", 600)
+        val translating = ViewSettingsLane(prefs, tombstones, log, StubIdentity(mapOf("calA" to "syncA")))
+
+        val entries = (translating.localModel()!!["entries"] as JsonArray).map { it as JsonObject }
+        val uuids = entries.map { (it["uuid"] as JsonPrimitive).content }
+        assertTrue("list_syncA expected in $uuids", "list_syncA" in uuids)
+        assertTrue("list_calB (untranslated) expected in $uuids", "list_calB" in uuids)
+    }
+
+    @Test
+    fun applyTranslatesSyncUuidBackToLocalCalendarUuid() = runBlocking {
+        val translating = ViewSettingsLane(prefs, tombstones, log, StubIdentity(mapOf("calA" to "syncA")))
+        translating.applyMerged(
+            buildJsonObject {
+                put(
+                    "entries",
+                    buildJsonArray {
+                        add(entry("list_syncA", 777L) { put("sort_mode", 3) })
+                    },
+                )
+            },
+        )
+        val data = data()
+        assertEquals(3, data[intPreferencesKey("filter_sort_list_calA_sort_mode")])
+        assertEquals(777L, data[longPreferencesKey("filter_sort_list_calA_ts")])
+    }
+
+    @Test
+    fun echoCleanAdoptionOfPeerEntryThroughTranslation() = runBlocking {
+        // Device B: owns calB<->syncB; adopts A's push and must re-derive byte-identical content
+        val b = ViewSettingsLane(prefs, tombstones, log, StubIdentity(mapOf("calB" to "syncB")))
+        val server = buildJsonObject {
+            put("version", 1)
+            put("ts", 900L)
+            put(
+                "entries",
+                buildJsonArray {
+                    add(entry("list_syncB", 900L) { put("sort_mode", 2) })
+                },
+            )
+        }
+        b.applyMerged(server)
+        val serverCanonical = LaneBlobs.canonicalize(server, LaneBlobs.Kind.ENTRIES)
+        val localCanonical = LaneBlobs.canonicalize(b.localModel()!!, LaneBlobs.Kind.ENTRIES)
+        assertEquals(LaneBlobs.hashOf(serverCanonical), LaneBlobs.hashOf(localCanonical))
+    }
+
+    @Test
+    fun unknownSyncTailLandsInertAndRoundTripsUnchanged() = runBlocking {
+        val b = ViewSettingsLane(prefs, tombstones, log, StubIdentity(mapOf("calB" to "syncB")))
+        val server = buildJsonObject {
+            put("version", 1)
+            put("ts", 400L)
+            put(
+                "entries",
+                buildJsonArray {
+                    add(entry("list_ghost", 400L) { put("sort_mode", 1) })
+                },
+            )
+        }
+        b.applyMerged(server)
+        // lands inert under the wire key (harmless, never read by the app)
+        assertEquals(1, data()[intPreferencesKey("filter_sort_list_ghost_sort_mode")])
+        // and re-derives identically — the inert entry never triggers an echo push
+        val serverCanonical = LaneBlobs.canonicalize(server, LaneBlobs.Kind.ENTRIES)
+        val localCanonical = LaneBlobs.canonicalize(b.localModel()!!, LaneBlobs.Kind.ENTRIES)
+        assertEquals(LaneBlobs.hashOf(serverCanonical), LaneBlobs.hashOf(localCanonical))
+    }
+
     // ---------- tombstones ----------
 
     @Test
