@@ -141,6 +141,11 @@ val coreModule: Module = module {
     single { UpgradeState() }
     single { org.tasks.caldav.settings.SettingsSyncLog() }
     single { org.tasks.caldav.settings.FilterTombstones(get()) }
+    single { org.tasks.caldav.settings.LaneDesignations(get()) }
+    single<org.tasks.caldav.settings.LaneStateStore> {
+        org.tasks.caldav.settings.DataStoreLaneStateStore(get())
+    }
+    single { org.tasks.caldav.settings.SettingsSyncCoordinator(get(), get(), get(), get(), get(), get(), get()) }
     single { PendingTaskSaves(get()) }
     single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }

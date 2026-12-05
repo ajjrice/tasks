@@ -43,6 +43,7 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.iCalendar.Companion.fromVtodo
 import org.tasks.caldav.metadata.TagMetadataSync
+import org.tasks.caldav.settings.SettingsSyncCoordinator
 import org.tasks.caldav.property.CalendarIcon
 import org.tasks.caldav.property.Invite
 import org.tasks.caldav.property.OCAccess
@@ -102,8 +103,9 @@ class CaldavSynchronizer(
     private val vtodoCache: VtodoCache,
     private val accountDataRepository: TasksAccountDataRepository,
     private val tagMetadataSync: TagMetadataSync,
+    private val settingsSync: SettingsSyncCoordinator? = null,
 ) {
-    suspend fun sync(account: CaldavAccount, hasPro: Boolean) {
+    suspend fun sync(account: CaldavAccount, hasPro: Boolean, manual: Boolean = false) {
         Logger.d(TAG) { "Synchronizing $account" }
         if (!hasPro && !account.isTasksOrg) {
             setError(account, getString(Res.string.subscription_required))
@@ -118,7 +120,7 @@ class CaldavSynchronizer(
             return
         }
         try {
-            synchronize(account)
+            synchronize(account, manual)
             if (account.lastSync == 0L) {
                 val taskCount = caldavDao.getTaskCountForAccount(account.uuid!!)
                 val syncType = if (account.isTasksOrg) Constants.SYNC_TYPE_TASKS_ORG else Constants.SYNC_TYPE_CALDAV
@@ -164,7 +166,7 @@ class CaldavSynchronizer(
         }
     }
 
-    private suspend fun synchronize(account: CaldavAccount) = provider.forAccount(account).use { caldavClient ->
+    private suspend fun synchronize(account: CaldavAccount, manual: Boolean) = provider.forAccount(account).use { caldavClient ->
         var serverType = account.serverType
 
         // Check guest status for Tasks.org accounts
@@ -262,6 +264,9 @@ class CaldavSynchronizer(
         ) {
             refreshBroadcaster.broadcastRefresh()
         }
+        // Settings lanes hitch the same pass (DD8); coordinator no-ops unless this account
+        // hosts a designated lane, and lane failures are logged, never thrown.
+        settingsSync?.syncLanes(account, caldavClient, manual)
     }
 
     private suspend fun isDeletedRemotely(client: CaldavClient, calendar: CaldavCalendar): Boolean {

@@ -28,6 +28,7 @@ class SyncRunner(
         val accounts: List<CaldavAccount>,
         val hasPro: Boolean,
         val googleAndMicrosoftPro: Boolean,
+        val source: SyncSource = SyncSource.NONE,
     ) {
         fun accounts(vararg types: Int): List<CaldavAccount> = accounts.filter { it.accountType in types }
     }
@@ -74,6 +75,7 @@ class SyncRunner(
                     accounts = accounts,
                     hasPro = hasPro,
                     googleAndMicrosoftPro = hasPro || !subscriptionProvider.googleAndMicrosoftRequirePro,
+                    source = source,
                 )
             )
         } finally {

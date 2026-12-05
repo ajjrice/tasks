@@ -126,7 +126,11 @@ val commonModule = module {
             val caldavSynchronizer = get<CaldavSynchronizer>()
             val etebaseSynchronizer = get<EtebaseSynchronizer>()
             pass.accounts(TYPE_CALDAV, TYPE_TASKS).forEach { account ->
-                caldavSynchronizer.sync(account, hasPro = pass.hasPro)
+                caldavSynchronizer.sync(
+                    account,
+                    hasPro = pass.hasPro,
+                    manual = pass.source == SyncSource.USER_INITIATED,
+                )
             }
             pass.accounts(TYPE_ETEBASE).forEach { account ->
                 etebaseSynchronizer.sync(account, hasPro = pass.hasPro)

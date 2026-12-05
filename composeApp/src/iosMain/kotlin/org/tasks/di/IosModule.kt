@@ -155,7 +155,11 @@ actual fun platformModule(): Module = module {
         SyncRunner(get(), get(), get(), { get() }, get()) { pass ->
             val synchronizer = get<CaldavSynchronizer>()
             pass.accounts(CaldavAccount.TYPE_CALDAV, CaldavAccount.TYPE_TASKS).forEach { account ->
-                synchronizer.sync(account, hasPro = pass.hasPro)
+                synchronizer.sync(
+                    account,
+                    hasPro = pass.hasPro,
+                    manual = pass.source == SyncSource.USER_INITIATED,
+                )
             }
         }
     }
