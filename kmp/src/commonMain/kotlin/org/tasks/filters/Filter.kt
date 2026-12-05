@@ -6,6 +6,7 @@ import org.tasks.CommonParcelable
 import org.tasks.data.NO_COUNT
 import org.tasks.data.NO_ORDER
 import org.tasks.data.entity.CaldavCalendar
+import org.tasks.data.entity.Task
 
 
 @Stable
@@ -80,4 +81,10 @@ fun Filter.key(): String = when (this) {
     }
 }
 
-fun CaldavCalendar.filterPreferencesKey(): String = "list_${account}_${uuid}"
+// settings-sync M2: uuid-only key so per-list view settings are device-stable (lane payload);
+// identity-less calendars (placeholder rows, uuid "0") keep the legacy account-prefixed form —
+// Upgrade_15_15_2 rekeys real rows once on app start
+fun CaldavCalendar.filterPreferencesKey(): String {
+    val uuid = uuid
+    return if (!uuid.isNullOrBlank() && uuid != Task.NO_UUID) "list_$uuid" else "list_${account}_${uuid}"
+}

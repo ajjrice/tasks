@@ -43,6 +43,12 @@ object CommonUpgrades {
                 Upgrade_15_15_1(database.filterDao(), it)
             }
         },
+        // Settings-sync M2 rekey: list view keys drop the device-local account component
+        tasksPreferences?.let {
+            UpgradeStep(Upgrade_15_15_2.VERSION) {
+                Upgrade_15_15_2(database.caldavDao(), it)
+            }
+        },
     )
 }
 

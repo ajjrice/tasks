@@ -2,6 +2,7 @@ package org.tasks.preferences
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -17,6 +18,11 @@ import org.tasks.sync.SyncSource
 
 class PreferencesSnapshot(private val preferences: Preferences) {
     fun <T> get(key: Preferences.Key<T>, defaultValue: T): T = preferences[key] ?: defaultValue
+
+    /** Stored value or null — lane enumeration distinguishes absent (inherit) from present. */
+    fun <T> raw(key: Preferences.Key<T>): T? = preferences[key]
+
+    fun keyNames(): Set<String> = preferences.asMap().keys.map { it.name }.toSet()
 }
 
 class TasksPreferences(private val dataStore: DataStore<Preferences>) {
@@ -31,6 +37,15 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         dataStore.edit { it[key] = value }
+    }
+
+    /**
+     * Atomic multi-key write. Per-list view settings stamp value+timestamp together, and the
+     * view-settings lane applier writes a whole entry in one edit so readers never observe a
+     * half-applied entry.
+     */
+    suspend fun edit(block: (MutablePreferences) -> Unit) {
+        dataStore.edit { block(it) }
     }
 
     suspend fun setCollectStatistics(enabled: Boolean) {

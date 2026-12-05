@@ -2,7 +2,9 @@ package org.tasks.preferences
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import kotlinx.coroutines.runBlocking
+import org.tasks.time.DateTimeUtils2
 
 class FilterPreferences(
     private val globalPreferences: QueryPreferences,
@@ -15,7 +17,12 @@ class FilterPreferences(
     }
 
     private fun setInt(suffix: String, value: Int) {
-        runBlocking { tasksPreferences.set(intPreferencesKey(getKey(suffix)), value) }
+        runBlocking {
+            tasksPreferences.edit {
+                it[intPreferencesKey(getKey(suffix))] = value
+                it[longPreferencesKey(tsKey())] = DateTimeUtils2.currentTimeMillis()
+            }
+        }
     }
 
     private fun getBoolean(suffix: String, default: Boolean): Boolean {
@@ -23,8 +30,15 @@ class FilterPreferences(
     }
 
     private fun setBoolean(suffix: String, value: Boolean) {
-        runBlocking { tasksPreferences.set(booleanPreferencesKey(getKey(suffix)), value) }
+        runBlocking {
+            tasksPreferences.edit {
+                it[booleanPreferencesKey(getKey(suffix))] = value
+                it[longPreferencesKey(tsKey())] = DateTimeUtils2.currentTimeMillis()
+            }
+        }
     }
+
+    private fun tsKey() = "${KEY_PREFIX}_${filterKey}_$TS_SUFFIX"
 
     private fun getKey(suffix: String) = "${KEY_PREFIX}_${filterKey}_$suffix"
 
@@ -77,19 +91,48 @@ class FilterPreferences(
         set(value) = setBoolean(KEY_SHOW_COMPLETED_SUBTASKS, value)
 
     companion object {
-        private const val KEY_SORT_MODE = "sort_mode"
-        private const val KEY_GROUP_MODE = "group_mode"
-        private const val KEY_COMPLETED_MODE = "completed_mode"
-        private const val KEY_SUBTASK_MODE = "subtask_mode"
-        private const val KEY_MANUAL_SORT = "manual_sort"
-        private const val KEY_ASTRID_SORT = "astrid_sort"
-        private const val KEY_SORT_ASCENDING = "sort_ascending"
-        private const val KEY_GROUP_ASCENDING = "group_ascending"
-        private const val KEY_COMPLETED_ASCENDING = "completed_ascending"
-        private const val KEY_SUBTASK_ASCENDING = "subtask_ascending"
-        private const val KEY_COMPLETED_AT_BOTTOM = "completed_at_bottom"
-        private const val KEY_SHOW_COMPLETED_SUBTASKS = "show_completed_subtasks"
-        private const val KEY_PREFIX = "filter_sort"
+        const val KEY_SORT_MODE = "sort_mode"
+        const val KEY_GROUP_MODE = "group_mode"
+        const val KEY_COMPLETED_MODE = "completed_mode"
+        const val KEY_SUBTASK_MODE = "subtask_mode"
+        const val KEY_MANUAL_SORT = "manual_sort"
+        const val KEY_ASTRID_SORT = "astrid_sort"
+        const val KEY_SORT_ASCENDING = "sort_ascending"
+        const val KEY_GROUP_ASCENDING = "group_ascending"
+        const val KEY_COMPLETED_ASCENDING = "completed_ascending"
+        const val KEY_SUBTASK_ASCENDING = "subtask_ascending"
+        const val KEY_COMPLETED_AT_BOTTOM = "completed_at_bottom"
+        const val KEY_SHOW_COMPLETED_SUBTASKS = "show_completed_subtasks"
+        const val KEY_PREFIX = "filter_sort"
+
+        /** Per-list last-user-change stamp (Long millis); written with every user edit, never read back by getters. */
+        const val TS_SUFFIX = "ts"
+
+        /** Closed set of syncable per-list view keys (R6 §1); the lane payload enumerates by these. */
+        val VIEW_SUFFIXES = setOf(
+            KEY_SORT_MODE,
+            KEY_GROUP_MODE,
+            KEY_COMPLETED_MODE,
+            KEY_SUBTASK_MODE,
+            KEY_MANUAL_SORT,
+            KEY_ASTRID_SORT,
+            KEY_SORT_ASCENDING,
+            KEY_GROUP_ASCENDING,
+            KEY_COMPLETED_ASCENDING,
+            KEY_SUBTASK_ASCENDING,
+            KEY_COMPLETED_AT_BOTTOM,
+            KEY_SHOW_COMPLETED_SUBTASKS,
+        )
+
+        /** Int-typed members of [VIEW_SUFFIXES]; the rest are Boolean. */
+        val INT_SUFFIXES = setOf(
+            KEY_SORT_MODE,
+            KEY_GROUP_MODE,
+            KEY_COMPLETED_MODE,
+            KEY_SUBTASK_MODE,
+        )
+
+        fun tsKeyOf(filterKey: String) = "${KEY_PREFIX}_${filterKey}_$TS_SUFFIX"
 
         suspend fun TasksPreferences.delete(filterKey: String) {
             removeByPrefix("${KEY_PREFIX}_${filterKey}_")
