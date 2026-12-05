@@ -528,6 +528,38 @@ class SettingsLaneEngineTest {
     }
 
     @Test
+    fun orderLwwDerivesLaneTsFromEntriesWhenEnvelopeOmitted() = runBlocking {
+        // Live M3 finding (FP5 2026-12-05): a hand-crafted/server-tooling blob carries fresh
+        // entry stamps but omits the derived envelope ts. Trusting the absent envelope as -1
+        // let an untouched local model (envelope ts 0) win order LWW and clobber the reorder.
+        val server = FakeServer()
+        val store = FakeStore()
+        val lane = FakeLane(
+            LaneWire.FILTER_SETTINGS,
+            model = orderedModel(0, listOf("a", "b"), listOf("a" to 0, "b" to 0)),
+        )
+        val e = engine(server, store)
+        e.syncPass(url, "acct", listOf(lane), manual = false) // publish untouched [a,b]
+        val naivePeer = buildJsonObject {
+            put("version", 1)
+            put("order", buildJsonArray { listOf("b", "a").forEach { add(JsonPrimitive(it)) } })
+            put(
+                "entries",
+                buildJsonArray {
+                    add(buildJsonObject { put("uuid", "a"); put("ts", 100) })
+                    add(buildJsonObject { put("uuid", "b"); put("ts", 100) })
+                },
+            )
+        }
+        prime(server, LaneWire.FILTER_SETTINGS, naivePeer, rev = "peer1")
+        store.clock += 60_000
+        val reports = e.syncPass(url, "acct", listOf(lane), manual = false)
+        assertTrue(LaneOutcome.PULLED in reports.allFor(LaneWire.FILTER_SETTINGS))
+        assertEquals(listOf("b", "a"), orderOf(lane.model)) // entry stamps outrank envelope-less -1
+        assertEquals(listOf("b", "a"), orderOf(serverWire(server))) // reorder survives the pass
+    }
+
+    @Test
     fun mergedOrderPrunedToLiveMembership() = runBlocking {
         val server = FakeServer()
         val store = FakeStore()

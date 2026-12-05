@@ -342,9 +342,22 @@ class SettingsLaneEngine(
     private fun stringArray(element: JsonElement?): List<String>? =
         (element as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
-    /** Lane-level stamp = max entry ts (lane models carry it); absent = oldest. */
-    private fun laneTs(canonical: JsonObject?): Long =
-        (canonical?.get(LaneBlobs.TS_KEY) as? JsonPrimitive)?.longOrNull ?: -1L
+    /** Lane-level stamp = envelope ts, else max entry ts; nothing known = oldest.
+     *  The envelope is derived from entry stamps at push time, so reading it back must derive
+     *  identically when a writer omitted it (hand-crafted or tooling payloads): trusting an
+     *  absent envelope as authoritative (-1) made a fresh-entry blob lose whole-array order
+     *  LWW to an untouched local model (live M3 finding, FP5 2026-12-05). */
+    private fun laneTs(canonical: JsonObject?): Long {
+        if (canonical == null) return -1L
+        (canonical[LaneBlobs.TS_KEY] as? JsonPrimitive)?.longOrNull?.let { return it }
+        var max = -1L
+        (canonical["entries"] as? JsonArray)?.forEach { element ->
+            val ts = (element as? JsonObject)?.get(LaneBlobs.TS_KEY)
+                ?.let { (it as? JsonPrimitive)?.longOrNull } ?: 0L
+            if (ts > max) max = ts
+        }
+        return max
+    }
 
     private val emptyObject = JsonObject(emptyMap())
 }
