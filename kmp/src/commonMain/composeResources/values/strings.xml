@@ -329,6 +329,18 @@
     <string name="metadata_move_message">Tag metadata is currently stored on %1$s. Move it to this account?</string>
     <string name="metadata_move">Move</string>
     <string name="metadata_not_supported">This server doesn't support tag metadata sync</string>
+    <string name="settings_sync">Settings sync</string>
+    <string name="lane_filter_settings">Saved filters</string>
+    <string name="lane_list_ordering">Sidebar list order</string>
+    <string name="lane_task_defaults">Task defaults</string>
+    <string name="lane_list_view_settings">List view options</string>
+    <string name="lane_snooze_presets">Snooze presets</string>
+    <string name="lane_trash_policy">Trash retention</string>
+    <string name="settings_lane_move_message">Currently stored on %1$s. Move %2$s to this account?</string>
+    <string name="settings_sync_log">Settings sync log</string>
+    <string name="settings_sync_log_refresh">Refresh</string>
+    <string name="settings_sync_log_empty">No entries yet</string>
+    <string name="filter_uuid">Filter ID: %1$s</string>
     <string name="link_desktop">Link desktop app</string>
 
     <string name="works_with_tasks">Works with Tasks.org</string>

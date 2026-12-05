@@ -145,7 +145,7 @@ val coreModule: Module = module {
     single<org.tasks.caldav.settings.LaneStateStore> {
         org.tasks.caldav.settings.DataStoreLaneStateStore(get())
     }
-    single { org.tasks.caldav.settings.SettingsSyncCoordinator(get(), get(), get(), get(), get(), get(), get()) }
+    single { org.tasks.caldav.settings.SettingsSyncCoordinator(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PendingTaskSaves(get()) }
     single { org.tasks.service.CompletionRefusals() }
     single { org.tasks.TaskRequests() }
@@ -733,6 +733,7 @@ val coreModule: Module = module {
             reporting = get(),
             tagMetadataSync = get(),
             tagMetadataActivation = get(),
+            laneDesignations = get(),
         )
     }
     viewModel {

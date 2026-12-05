@@ -42,8 +42,12 @@ class SettingsSyncCoordinatorTest : DatabaseTest() {
     private val designations = LaneDesignations(prefs)
     private val stateStore = DataStoreLaneStateStore(prefs)
     private val tombstones = FilterTombstones(prefs)
+    private val refreshes = mutableListOf<Int>()
+    private val broadcaster = object : org.tasks.broadcast.RefreshBroadcaster {
+        override fun broadcastRefresh() = Unit.also { refreshes.add(1) }
+    }
     private val coordinator by lazy {
-        SettingsSyncCoordinator(prefs, caldavDao, filterDao, tombstones, syncLog, designations, stateStore)
+        SettingsSyncCoordinator(prefs, caldavDao, filterDao, tombstones, syncLog, designations, stateStore, broadcaster)
     }
 
     private val url = Url("http://localhost/alex/")
@@ -132,6 +136,7 @@ class SettingsSyncCoordinatorTest : DatabaseTest() {
         assertTrue(
             syncLog.snapshot().any { it.level == SettingsSyncLog.Level.INFO && it.text.startsWith("pushed") },
         )
+        assertTrue("push alone changes nothing locally: no refresh", refreshes.isEmpty())
     }
 
     @Test
@@ -219,6 +224,7 @@ class SettingsSyncCoordinatorTest : DatabaseTest() {
         assertEquals("remote-1", filters.first().uuid)
         assertEquals(500L, filters.first().ts)
         assertEquals("adoption must not echo a patch", 0, server.patchCount)
+        assertTrue("applied server content must re-read open panes", refreshes.isNotEmpty())
     }
 
     @Test

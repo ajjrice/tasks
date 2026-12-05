@@ -21,7 +21,12 @@ import org.tasks.auth.serverUrlError
 import org.tasks.caldav.CaldavClientFactory
 import org.tasks.caldav.metadata.TagMetadataActivation
 import org.tasks.caldav.metadata.TagMetadataEditor
+import org.tasks.caldav.settings.LaneDesignations
 import org.tasks.compose.settings.CaldavAccountState
+import org.tasks.compose.settings.LaneRowState
+import org.tasks.compose.settings.LaneSummary
+import org.tasks.compose.settings.LaneSwitchPrompt
+import org.tasks.compose.settings.SETTINGS_LANES
 import org.tasks.data.UUIDHelper
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.entity.CaldavAccount
@@ -53,6 +58,9 @@ open class CaldavAccountSettingsViewModel(
     private val reporting: Reporting,
     private val tagMetadataSync: TagMetadataEditor,
     private val tagMetadataActivation: TagMetadataActivation,
+    // Null on the legacy Android settings VM: lane designation UI is a KMP-panes feature, and
+    // the coordinator itself is Koin-only, so a legacy device exposes no switches at all.
+    private val laneDesignations: LaneDesignations? = null,
 ) : ViewModel() {
 
     private val accountId = MutableStateFlow<Long?>(null)
@@ -76,6 +84,7 @@ open class CaldavAccountSettingsViewModel(
                         _state.update { it.copy(account = account, loaded = true) }
                     }
                     refreshMetadataCatching()
+                    refreshLanesCatching()
                 }
         }
     }
@@ -87,7 +96,10 @@ open class CaldavAccountSettingsViewModel(
     fun setAccount(account: CaldavAccount) {
         seedFrom(account)
         accountId.value = account.id
-        viewModelScope.launch { refreshMetadataCatching() }
+        viewModelScope.launch {
+            refreshMetadataCatching()
+            refreshLanesCatching()
+        }
     }
 
     private fun seedFrom(account: CaldavAccount) {
@@ -145,6 +157,91 @@ open class CaldavAccountSettingsViewModel(
                 if (_state.value.account == null) refreshMetadataCatching()
             }
         }
+    }
+
+    private suspend fun refreshLanesCatching() {
+        try {
+            refreshLanes()
+        } catch (e: Exception) {
+            Logger.e(e) { "refreshLanes failed" }
+        }
+    }
+
+    private suspend fun refreshLanes() {
+        val store = laneDesignations ?: return
+        val account = _state.value.account
+        if (account == null) {
+            // New-account pane: nothing to designate before the account row exists.
+            _state.update { it.copy(lanes = emptyList()) }
+            return
+        }
+        val namesById = caldavDao.getAccounts().associate { it.id to (it.name?.takeIf { n -> n.isNotBlank() } ?: it.username) }
+        val rows = SETTINGS_LANES.map { lane ->
+            val hostId = store.storeAccountId(lane.wireName)
+            val otherHost = when {
+                hostId == 0L || hostId == account.id -> null
+                else -> namesById[hostId]
+            }
+            LaneRowState(
+                wireName = lane.wireName,
+                titleResource = lane.titleResource,
+                summary = when {
+                    !lane.implemented -> LaneSummary.ComingSoon
+                    otherHost != null -> LaneSummary.StoredOn(otherHost)
+                    else -> LaneSummary.None
+                },
+                checked = hostId == account.id,
+                enabled = lane.implemented,
+            )
+        }
+        _state.update { it.copy(lanes = rows) }
+    }
+
+    fun onLaneToggle(wireName: String, enable: Boolean) {
+        val store = laneDesignations ?: return
+        val account = _state.value.account ?: return
+        viewModelScope.launch {
+            if (!enable) {
+                // Un-designating is always safe: the server blob is untouched, the lane just
+                // stops hosting on this device. Re-designating elsewhere re-adopts it.
+                store.setStoreAccountId(wireName, 0L)
+                refreshLanesCatching()
+                return@launch
+            }
+            val current = store.storeAccountId(wireName)
+            if (current != 0L && current != account.id) {
+                val from = caldavDao.getAccount(current)
+                _state.update {
+                    it.copy(
+                        laneSwitch = LaneSwitchPrompt(
+                            wireName = wireName,
+                            titleResource = SETTINGS_LANES.firstOrNull { lane -> lane.wireName == wireName }?.titleResource
+                                ?: SETTINGS_LANES.first().titleResource,
+                            fromAccount = from?.let { a -> a.name?.takeIf { n -> n.isNotBlank() } ?: a.username } ?: "",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            store.setStoreAccountId(wireName, account.id)
+            refreshLanesCatching()
+        }
+    }
+
+    fun confirmLaneSwitch() {
+        val store = laneDesignations ?: return
+        val prompt = _state.value.laneSwitch
+        val account = _state.value.account
+        _state.update { it.copy(laneSwitch = null) }
+        if (prompt == null || account == null) return
+        viewModelScope.launch {
+            store.setStoreAccountId(prompt.wireName, account.id)
+            refreshLanesCatching()
+        }
+    }
+
+    fun cancelLaneSwitch() {
+        _state.update { it.copy(laneSwitch = null) }
     }
 
     fun onMetadataToggle(enable: Boolean) {

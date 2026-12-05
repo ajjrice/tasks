@@ -15,7 +15,8 @@ class SettingsSyncLog {
 
     data class Line(val atMs: Long, val lane: String, val level: Level, val text: String)
 
-    private val lines = ArrayDeque<Line>()
+    @Volatile
+    private var lines: List<Line> = emptyList()
 
     fun info(lane: String, text: String) = add(lane, Level.INFO, text)
 
@@ -23,12 +24,12 @@ class SettingsSyncLog {
 
     fun error(lane: String, text: String) = add(lane, Level.ERROR, text)
 
-    /** Newest lines, oldest first. */
-    fun snapshot(): List<Line> = lines.toList()
+    /** Newest lines, oldest first. Copy-on-write store: a reader always sees a consistent list. */
+    fun snapshot(): List<Line> = lines
 
     private fun add(lane: String, level: Level, text: String) {
-        lines.addLast(Line(DateTimeUtils2.currentTimeMillis(), lane, level, text))
-        while (lines.size > MAX) lines.removeFirst()
+        val updated = lines + Line(DateTimeUtils2.currentTimeMillis(), lane, level, text)
+        lines = if (updated.size > MAX) updated.drop(updated.size - MAX) else updated
     }
 
     companion object {

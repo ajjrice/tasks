@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,12 +73,16 @@ import tasks.kmp.generated.resources.logout_confirmation
 import tasks.kmp.generated.resources.logout_warning
 import tasks.kmp.generated.resources.metadata_move
 import tasks.kmp.generated.resources.metadata_move_message
+import tasks.kmp.generated.resources.metadata_stored_on_account
 import tasks.kmp.generated.resources.password
 import tasks.kmp.generated.resources.save
+import tasks.kmp.generated.resources.settings_lane_move_message
+import tasks.kmp.generated.resources.settings_sync
 import tasks.kmp.generated.resources.sign_in
 import tasks.kmp.generated.resources.sync_metadata
 import tasks.kmp.generated.resources.url
 import tasks.kmp.generated.resources.user
+import tasks.kmp.generated.resources.works_with_coming_soon
 
 data class CaldavAccountState(
     val url: String = "",
@@ -98,6 +103,8 @@ data class CaldavAccountState(
     val metadataProbing: Boolean = false,
     val metadataSubtitle: String? = null,
     val metadataSwitchFrom: String? = null,
+    val lanes: List<LaneRowState> = emptyList(),
+    val laneSwitch: LaneSwitchPrompt? = null,
 ) {
     val hasChanges: Boolean
         get() = if (account == null) {
@@ -126,6 +133,9 @@ fun CaldavAccountScreen(
     onMetadataToggle: (Boolean) -> Unit,
     onConfirmMetadataSwitch: () -> Unit,
     onCancelMetadataSwitch: () -> Unit,
+    onLaneToggle: (String, Boolean) -> Unit,
+    onConfirmLaneSwitch: () -> Unit,
+    onCancelLaneSwitch: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onNavigateBack: () -> Unit,
@@ -258,6 +268,47 @@ fun CaldavAccountScreen(
                 }
             }
 
+            if (state.lanes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(SettingsContentPadding))
+                Column(
+                    modifier = Modifier.padding(horizontal = SettingsContentPadding),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.settings_sync).uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    SettingsItemCard {
+                        Column {
+                            state.lanes.forEachIndexed { index, lane ->
+                                if (index > 0) {
+                                    HorizontalDivider()
+                                }
+                                SwitchPreferenceRow(
+                                    title = stringResource(lane.titleResource),
+                                    summary = when (lane.summary) {
+                                        is LaneSummary.StoredOn -> stringResource(
+                                            Res.string.metadata_stored_on_account,
+                                            lane.summary.accountName,
+                                        )
+                                        LaneSummary.ComingSoon -> stringResource(Res.string.works_with_coming_soon)
+                                        LaneSummary.None -> null
+                                    },
+                                    checked = lane.checked,
+                                    onCheckedChange = { onLaneToggle(lane.wireName, it) },
+                                    enabled = lane.enabled,
+                                    indent = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(SettingsContentPadding))
 
             Column(
@@ -375,6 +426,37 @@ fun CaldavAccountScreen(
             },
             dismissButton = {
                 TextButton(onClick = onCancelMetadataSwitch) {
+                    Text(text = stringResource(Res.string.cancel))
+                }
+            },
+        )
+    }
+
+    state.laneSwitch?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = onCancelLaneSwitch,
+            title = {
+                Text(
+                    text = stringResource(prompt.titleResource),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        Res.string.settings_lane_move_message,
+                        prompt.fromAccount,
+                        stringResource(prompt.titleResource),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmLaneSwitch) {
+                    Text(text = stringResource(Res.string.metadata_move))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelLaneSwitch) {
                     Text(text = stringResource(Res.string.cancel))
                 }
             },

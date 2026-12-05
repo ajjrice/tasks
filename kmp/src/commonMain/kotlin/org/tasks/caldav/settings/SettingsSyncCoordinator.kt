@@ -1,6 +1,7 @@
 package org.tasks.caldav.settings
 
 import androidx.datastore.preferences.core.longPreferencesKey
+import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.CaldavClient
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.dao.FilterDao
@@ -27,6 +28,9 @@ class SettingsSyncCoordinator(
     private val syncLog: SettingsSyncLog,
     private val designations: LaneDesignations,
     private val stateStore: LaneStateStore,
+    // M1d.5: applied server changes must re-read open panes and active lists, exactly like any
+    // external change. Null in tests that assert only on the sync log.
+    private val refreshBroadcaster: RefreshBroadcaster? = null,
 ) {
 
     suspend fun syncLanes(account: CaldavAccount, client: CaldavClient, manual: Boolean) {
@@ -68,6 +72,11 @@ class SettingsSyncCoordinator(
                     // Deliberately unlogged: rate-limit heartbeats would flush the ring buffer.
                 }
             }
+        }
+        // PULLED applied server content into local tables the UI reads once (no Room flows on
+        // these DAOs) — the established refresh signal re-reads every dependent view model.
+        if (reports.any { it.outcome == LaneOutcome.PULLED }) {
+            refreshBroadcaster?.broadcastRefresh()
         }
     }
 

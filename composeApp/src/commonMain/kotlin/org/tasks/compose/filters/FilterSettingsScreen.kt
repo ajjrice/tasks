@@ -70,6 +70,7 @@ import tasks.kmp.generated.resources.custom_filter_criteria
 import tasks.kmp.generated.resources.custom_filter_not
 import tasks.kmp.generated.resources.custom_filter_or
 import tasks.kmp.generated.resources.delete
+import tasks.kmp.generated.resources.filter_uuid
 import tasks.kmp.generated.resources.name
 import tasks.kmp.generated.resources.name_cannot_be_empty
 import tasks.kmp.generated.resources.new_filter
@@ -232,6 +233,17 @@ fun FilterSettingsScreen(
                         onClick = { showDeleteConfirm = true },
                     )
                 }
+            }
+
+            // DD3 rider: the stable lane identity is visible for cross-device debugging
+            viewModel.filter?.uuid?.let { filterUuid ->
+                Spacer(modifier = Modifier.height(SettingsContentPadding))
+                Text(
+                    text = stringResource(Res.string.filter_uuid, filterUuid),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = SettingsContentPadding),
+                )
             }
         }
     }
