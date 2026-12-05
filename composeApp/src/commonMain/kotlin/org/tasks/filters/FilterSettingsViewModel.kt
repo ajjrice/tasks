@@ -10,6 +10,7 @@ import org.tasks.billing.PurchaseState
 import org.tasks.compose.settings.PickerColor
 import org.tasks.compose.settings.buildPickerColors
 import org.tasks.data.NO_ORDER
+import org.tasks.data.UUIDHelper
 import org.tasks.data.dao.FilterDao
 import org.tasks.data.dao.TaskDao
 import org.tasks.data.dao.TaskDao.TaskCriteria.activeAndVisible
@@ -280,6 +281,11 @@ class FilterSettingsViewModel(
             criterion = CriterionInstance.serialize(criteria),
             sql = criteria.sql,
             order = initialFilter?.order ?: NO_ORDER,
+            // DD3 rider: uuid is immutable — an edit must never regenerate it (the data-class
+            // default would silently mint a new identity on every update). ts is stamped
+            // explicitly: user edit = now (write-site stamping, M1d.1).
+            uuid = initialFilter?.uuid ?: UUIDHelper.newUUID(),
+            ts = DateTimeUtils2.currentTimeMillis(),
         )
         if (f.criterion.isNullOrBlank()) {
             throw IllegalStateException("Criterion cannot be empty")

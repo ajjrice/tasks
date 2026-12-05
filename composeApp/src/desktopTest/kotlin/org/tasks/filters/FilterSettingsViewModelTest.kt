@@ -140,6 +140,26 @@ class FilterSettingsViewModelTest : DatabaseTest() {
     }
 
     @Test
+    fun `editing a filter preserves its uuid (DD3 immutability)`() = runBlocking {
+        val vm = viewModel()
+        waitForCriteria(vm)
+        vm.setTitle("Original")
+        val saved = vm.save()
+        val originalUuid = requireNotNull(filterDao.getById(saved.id)?.uuid)
+        val originalTs = requireNotNull(filterDao.getById(saved.id)?.ts)
+
+        val editVm = viewModel(initialFilter = saved)
+        waitForCriteria(editVm)
+        editVm.setTitle("Renamed")
+        editVm.save()
+
+        val stored = filterDao.getById(saved.id)!!
+        assertEquals("Renamed", stored.title) // update really ran
+        assertEquals(originalUuid, stored.uuid) // identity survives the edit
+        assertTrue("user edit must stamp ts (>= original)", stored.ts >= originalTs)
+    }
+
+    @Test
     fun `adding then removing a boolean criterion returns to the original list`() = runBlocking {
         val vm = viewModel()
         val before = waitForCriteria(vm).criteria.size
