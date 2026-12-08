@@ -8,6 +8,7 @@ enum class McpToolGroup {
     Reminders,
     Accounts,
     Filters,
+    Settings,
 }
 
 data class McpTool(
@@ -55,6 +56,14 @@ object McpToolCatalog {
         McpTool("create_filter", McpToolGroup.Filters, write = true),
         McpTool("update_filter", McpToolGroup.Filters, write = true),
         McpTool("delete_filter", McpToolGroup.Filters, write = true),
+
+        McpTool("get_settings_sync_status", McpToolGroup.Settings, write = false),
+        McpTool("get_settings_sync_log", McpToolGroup.Settings, write = false),
+        McpTool("get_list_view_settings", McpToolGroup.Settings, write = false),
+        McpTool("sync_settings_now", McpToolGroup.Settings, write = true),
+        McpTool("set_lane_designation", McpToolGroup.Settings, write = true),
+        McpTool("set_list_view_settings", McpToolGroup.Settings, write = true),
+        McpTool("set_current_view", McpToolGroup.Settings, write = true),
     )
 
     val names: Set<String> = tools.map { it.name }.toSet()

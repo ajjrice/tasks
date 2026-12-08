@@ -81,6 +81,7 @@ private val ACCOUNT_FIELDS = ApiAccount.serializer().descriptor.fieldNames()
 fun Server.registerTasksTools(
     api: DatabaseTasksApi,
     filters: DatabaseFiltersApi,
+    settings: DatabaseSettingsSyncApi,
     permissions: ToolPermissions,
     log: ActivityLog,
     analytics: Analytics? = null,
@@ -88,8 +89,9 @@ fun Server.registerTasksTools(
     selection: SelectedTaskStore? = null,
 ) {
     val reg = Registration(log, ToolUsage(analytics, permissions), permissions)
-    registerReadTools(api, reg, requests, selection)
+    registerReadTools(api, reg, requests, selection, settings)
     registerFilterTools(filters, reg)
+    registerSettingsTools(settings, reg)
     registerWriteTools(api, reg)
 }
 
@@ -120,6 +122,7 @@ private fun Server.registerReadTools(
     reg: Registration,
     requests: TaskRequests? = null,
     selection: SelectedTaskStore? = null,
+    settings: DatabaseSettingsSyncApi? = null,
 ) {
 
     tool(
@@ -129,9 +132,30 @@ private fun Server.registerReadTools(
             Search and filter tasks. This is the main read tool.
 
             Date ranges are strictly exclusive (before = <, after = >).
+
+            order=display switches to the user's point of view: the task list of one
+            view exactly as the app renders it on this computer - the view's own sort,
+            grouping, fold and visibility rules - and the response carries a
+            display_context block naming those rules and counting what they hide, so
+            nothing missing is mistaken for nothing existing. In display mode the query
+            arguments below are refused (the view is rendered whole); post-filter the
+            returned rows yourself if needed.
         """.trimIndent(),
         readOnly = true,
         schema = schema {
+            string(
+                "order",
+                "'query' (default) runs the query below in sort order. 'display' renders " +
+                    "view_id as the user sees it in the app; requires view_id.",
+                enum = listOf("query", "display"),
+            )
+            string(
+                "view_id",
+                "With order=display: which view to render - a view key as reported by " +
+                    "get_list_view_settings or get_selected_filter ('list_<uuid>', " +
+                    "'custom_<uuid>', 'tag_<name>', 'builtin_today', ...), or " +
+                    "\"current\" for the view the user has open right now.",
+            )
             integerArray("task_ids", "Only these tasks, by id. Narrows alongside every other filter here, so a known set can be re-read in one call.")
             string("matches", "Regular expression the task's own text must contain. Java/Kotlin syntax, unanchored - use ^...$ to match a whole field. Case-insensitive unless match_case is set. Does not match tag, list or place names; use the id filters for those.")
             stringArray("match_fields", "Which of the task's own fields `matches` is tested against. Defaults to both.", enum = TaskText.NAMES)
@@ -164,6 +188,32 @@ private fun Server.registerReadTools(
         },
     ) { args ->
         val projection = args.projection(TASK_FIELDS)
+        if ((args.string("order") ?: "query") == "display") {
+            val displayApi = settings ?: return@tool "This server was started without display-fidelity support." to "unsupported"
+            val viewId = args.string("view_id")
+            val combined = listOf(
+                "task_ids", "list_ids", "tag_ids", "place_ids", "priorities", "parent_ids",
+                "status", "due", "matches", "match_fields", "match_case",
+                "due_before", "due_after", "start_before", "start_after",
+                "completed_before", "completed_after", "created_before", "created_after",
+                "modified_before", "modified_after", "sort", "sort_desc",
+            ).filter { args.element(it) != null }
+            if (combined.isNotEmpty()) {
+                throw IllegalArgumentException(
+                    "order=display renders one view exactly as the user sees it, so it " +
+                        "cannot combine query arguments: ${combined.joinToString()}. Drop " +
+                        "them (and post-filter the rows yourself), or use order=query " +
+                        "with the query arguments for arbitrary search.",
+                )
+            }
+            val result = displayApi.displayTasks(viewId, args.limit(), args.offset())
+            val (text, summary) = result.page.toResult(
+                "task", projection, { it.toApiTask() },
+            ) { sent -> "$sent of ${result.page.total} visible task(s)" }
+            val body = (json.parseToJsonElement(text) as JsonObject).toMutableMap()
+            body["display_context"] = json.encodeToJsonElement(result.context)
+            return@tool body.toString() to summary
+        }
         val page = api.queryTasks(
             TaskQuery(
                 ids = args.longs("task_ids"),
@@ -1247,6 +1297,229 @@ private fun Server.registerWriteTools(api: DatabaseTasksApi, reg: Registration) 
             edit.task?.let { put("task", json.encodeToJsonElement(it.toApiTask())) }
         }
         body.toString() to "task $taskId: +${edit.addedIds.size} / -${edit.removed} reminder(s)"
+    }
+}
+
+private fun Server.registerSettingsTools(settings: DatabaseSettingsSyncApi, reg: Registration) {
+
+    tool(
+        reg, "get_settings_sync_status",
+        title = "Settings-sync lane status",
+        description = """
+            One row per settings-sync lane (filter settings, list view settings, list
+            ordering): which lanes this build implements, which local account hosts each
+            lane on THIS computer (designations are device-local preferences - every device
+            picks its own host, and lane content merges through the server), the lane's
+            local stamp, whether the server property exists yet, when the lane last synced,
+            when it may next push (the engine's rate limit), and the last logged outcome.
+            Read this before set_lane_designation or sync_settings_now.
+        """.trimIndent(),
+        readOnly = true,
+        schema = schema {},
+    ) { args ->
+        val rows = settings.laneStatuses()
+        buildJsonObject {
+            put("lanes", json.encodeToJsonElement(rows))
+            settings.currentView()?.let { put("current_view", json.encodeToJsonElement(it)) }
+        }.toString() to "${rows.size} lane(s)"
+    }
+
+    tool(
+        reg, "get_settings_sync_log",
+        title = "Settings-sync debug log",
+        description = """
+            The settings-sync engine's in-memory ring buffer (newest first, cap 200): what
+            each lane pass actually did - pushes, pulls, refusals, warnings - the same text
+            the app's debug pane shows. Rate-limit skips are deliberately not logged, so a
+            quiet log while nothing changes is normal. This log lives in this process only:
+            it starts empty when the app restarts.
+        """.trimIndent(),
+        readOnly = true,
+        schema = schema {
+            timestamp("since_at_ms", "Only entries at or after this time.")
+            string("lane", "Only this lane's entries. See get_settings_sync_status for the names.")
+            string("level", "Only this severity.", enum = listOf("info", "warn", "error"))
+            paging("entry")
+            fields("entry", listOf("at", "lane", "level", "text"))
+        },
+    ) { args ->
+        val projection = args.projection(listOf("at", "lane", "level", "text"))
+        val page = settings.log(
+            sinceAtMs = args.long("since_at_ms"),
+            lane = args.string("lane"),
+            level = args.string("level"),
+            limit = args.limit(),
+            offset = args.offset(),
+        )
+        page.toResult("entry", projection, { it }) { sent -> "$sent of ${page.total} log entries" }
+    }
+
+    tool(
+        reg, "sync_settings_now",
+        title = "Sync settings now",
+        description = """
+            Drive one settings-sync pass on THIS computer, right now: every lane hosted
+            here runs against its host account's server, merging settings with the other
+            devices that share those accounts. It is the lane work only - task data is not
+            pulled or pushed (tasks sync on their own cadence) - and it holds the sync
+            mutex, so a second call while one runs reports busy=true rather than queueing.
+            force=false (the default) honors the engine's 30-second per-lane rate limit and
+            reports skipped_rate_limit for lanes that are still inside it; force=true
+            bypasses that gate. Returns the per-lane outcomes directly - you do not need to
+            read get_settings_sync_log to learn what happened.
+        """.trimIndent(),
+        readOnly = false,
+        schema = schema {
+            boolean("force", "Bypass the 30-second rate-limit gate.", default = false)
+        },
+    ) { args ->
+        val result = settings.syncNow(force = args.boolean("force") ?: false)
+        json.encodeToString(DatabaseSettingsSyncApi.SyncNowResult.serializer(), result) to
+            if (result.busy) "busy - a sync holds the mutex"
+            else "${result.accounts.sumOf { it.lanes.size }} lane(s) synced"
+    }
+
+    tool(
+        reg, "set_lane_designation",
+        title = "Designate a settings-lane host account",
+        description = """
+            Choose which local sync account hosts a settings lane ON THIS COMPUTER. The
+            designation is a device-local preference (it is itself one of the things each
+            device keeps to itself); what the lane syncs is the content the host account's
+            server stores. Designating an account that has no lane property yet is allowed:
+            the first sync_settings_now publishes it (the response warns you when that is
+            what will happen). account_id 0 unhosts the lane here - it goes silent until
+            designated again, and other devices keep syncing through their own host.
+            Read get_settings_sync_status for lane names and list_accounts for ids.
+        """.trimIndent(),
+        readOnly = false,
+        idempotent = true,
+        schema = schema {
+            string("lane", "The lane to (un)host - a name from get_settings_sync_status.", required = true)
+            integer("account_id", "The hosting account's id, or 0 to unhost this lane on this device.", required = true)
+        },
+    ) { args ->
+        val result = settings.setLaneDesignation(args.requireString("lane"), args.requireLong("account_id"))
+        json.encodeToString(DatabaseSettingsSyncApi.DesignationResult.serializer(), result) to
+            "lane ${result.lane} -> account ${result.accountId}"
+    }
+
+    tool(
+        reg, "get_list_view_settings",
+        title = "Per-view list settings",
+        description = """
+            The per-view list settings - sort, grouping, manual-sort mode, completed
+            placement - exactly as the list-view-settings lane syncs them between devices.
+            Every row shows both what is stored for that view (overrides: which keys this
+            view carries itself; absent keys inherit the app's global settings) and what is
+            effectively in force. Keys are view keys as get_selected_filter and
+            list_filters report them (list_<uuid>, custom_<uuid>, tag_<name>,
+            builtin_today, ...). Omit view_id to enumerate every view that has stored
+            settings; pass \"current\" for the view the user has open. Note: the app only
+            renders per-view sort settings when Settings -> Task list -> per-list sorting
+            is on; when it is off the rows still report what is stored and synced, and the
+            effective_* fields follow the globals.
+        """.trimIndent(),
+        readOnly = true,
+        schema = schema {
+            string("view_id", "One view key, or \"current\". Omit to list every view with stored settings.")
+            paging("view")
+            fields(
+                "view",
+                listOf(
+                    "view", "name", "type", "ts", "overrides",
+                    "effective_sort", "effective_sort_ascending", "effective_manual_sort",
+                    "effective_group", "effective_group_ascending",
+                    "effective_completed_at_bottom", "effective_show_completed",
+                    "effective_show_completed_subtasks", "effective_show_hidden",
+                    "effective_show_blocked",
+                ),
+            )
+        },
+    ) { args ->
+        val fields = listOf(
+            "view", "name", "type", "ts", "overrides",
+            "effective_sort", "effective_sort_ascending", "effective_manual_sort",
+            "effective_group", "effective_group_ascending",
+            "effective_completed_at_bottom", "effective_show_completed",
+            "effective_show_completed_subtasks", "effective_show_hidden",
+            "effective_show_blocked",
+        )
+        val projection = args.projection(fields)
+        val page = settings.viewSettings(args.string("view_id"), args.limit(), args.offset())
+        page.toResult("view", projection, { it }) { sent -> "$sent of ${page.total} view setting(s)" }
+    }
+
+    tool(
+        reg, "set_list_view_settings",
+        title = "Change a view's list settings",
+        description = """
+            Change one view's list settings through the same path the app's sort sheet
+            uses, so the change stamps the view's lane timestamp and syncs to the user's
+            other devices. Only the fields you send change, but the app's own interlocks
+            apply: setting a real sort or a group clears manual-sort mode, and each mode
+            resets its direction to its natural default (modified/created default to
+            descending). sort=manual switches to drag-and-drop order. Visibility flags
+            (show_completed, show_hidden, show_blocked, completed_at_bottom) follow the
+            app's data model: they are stored per-view where the app supports it and
+            behave exactly like the sort sheet's checkboxes. The response echoes the
+            effective settings and warns when the app's per-list-sorting switch means the
+            change is stored-and-synced but not yet rendered.
+        """.trimIndent(),
+        readOnly = false,
+        idempotent = true,
+        schema = schema {
+            string("view_id", "The view to change - a view key, or \"current\".", required = true)
+            string("sort", "Sort mode.", enum = DatabaseSettingsSyncApi.SORT_VOCABULARY)
+            boolean("sort_ascending", "Direction of the sort. Each sort has a natural default.")
+            string("group", "Group tasks under headings by this field; none removes grouping.", enum = DatabaseSettingsSyncApi.GROUP_VOCABULARY)
+            boolean("group_ascending", "Direction of the group headings.")
+            boolean("completed_at_bottom", "Keep completed tasks below the open ones.")
+            boolean("show_completed", "Whether completed tasks appear at all.")
+            boolean("show_completed_subtasks", "Whether completed subtasks appear under their parent.")
+            boolean("show_hidden", "Whether tasks marked hidden appear.")
+            boolean("show_blocked", "Whether tasks blocked by project rules appear.")
+        },
+    ) { args ->
+        val result = settings.changeViewSettings(
+            viewId = args.requireString("view_id"),
+            changes = DatabaseSettingsSyncApi.ViewChanges(
+                sort = args.string("sort"),
+                sortAscending = args.boolean("sort_ascending"),
+                group = args.string("group"),
+                groupAscending = args.boolean("group_ascending"),
+                completedAtBottom = args.boolean("completed_at_bottom"),
+                showCompleted = args.boolean("show_completed"),
+                showCompletedSubtasks = args.boolean("show_completed_subtasks"),
+                showHidden = args.boolean("show_hidden"),
+                showBlocked = args.boolean("show_blocked"),
+            ),
+        )
+        json.encodeToString(DatabaseSettingsSyncApi.ViewSettingsResult.serializer(), result) to
+            "view ${result.settings.view}: sort=${result.settings.effectiveSort} group=${result.settings.effectiveGroup}"
+    }
+
+    tool(
+        reg, "set_current_view",
+        title = "Show a view in the app",
+        description = """
+            Switch the app on this computer to the given view - the same thing that happens
+            when the user picks it in the navigation drawer. It records the selection (so
+            get_selected_filter and an app restart agree) and, when the UI is up, navigates
+            there live; live=false in the response means only the recorded selection
+            changed. It shows things, it changes nothing: tasks, filters and settings are
+            untouched. view_id is a view key as get_list_view_settings and
+            get_selected_filter report them.
+        """.trimIndent(),
+        readOnly = false,
+        idempotent = true,
+        schema = schema {
+            string("view_id", "The view to show - a view key (list_<uuid>, custom_<uuid>, tag_<name>, builtin_today, ...), or \"current\" to leave the recorded view as it is.", required = true)
+        },
+    ) { args ->
+        val result = settings.setCurrentView(args.requireString("view_id"))
+        json.encodeToString(DatabaseSettingsSyncApi.CurrentViewResult.serializer(), result) to
+            "current view -> ${result.view}${if (result.live) " (live)" else " (recorded only)"}"
     }
 }
 

@@ -414,6 +414,7 @@ private fun McpToolGroup.label() = when (this) {
     McpToolGroup.Reminders -> Res.string.mcp_tools_group_reminders
     McpToolGroup.Accounts -> Res.string.mcp_tools_group_accounts
     McpToolGroup.Filters -> Res.string.mcp_tools_group_filters
+    McpToolGroup.Settings -> Res.string.mcp_tools_group_settings
 }
 
 @Composable
