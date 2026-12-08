@@ -55,6 +55,28 @@ class SyncRunner(
 
     suspend fun syncNow(source: SyncSource) = mutex.withLock { runPass(source) }
 
+    /**
+     * Runs [block] holding the sync mutex, without running a task pass — the lane-only hitch
+     * for the MCP `sync_settings_now` tool (SPEC-mcp-settings-sync D-M3): an agent forcing a
+     * full task pull is a footgun, so it gets the mutex and the sync-ongoing signal, nothing
+     * else. Returns false immediately when a sync (or another lane pass) holds the mutex —
+     * the caller reports `busy`, never queues.
+     */
+    suspend fun tryLanePass(source: SyncSource, block: suspend () -> Unit): Boolean {
+        if (!mutex.tryLock()) return false
+        try {
+            tasksPreferences.set(TasksPreferences.syncSource, source.name)
+            try {
+                block()
+            } finally {
+                tasksPreferences.set(TasksPreferences.syncSource, SyncSource.NONE.name)
+            }
+        } finally {
+            mutex.unlock()
+        }
+        return true
+    }
+
     private suspend fun runPass(source: SyncSource) {
         // Mirrors the legacy WorkManager path (SyncWork), so UIs observing
         // TasksPreferences.syncSource (e.g. sync-ongoing indicators) work on

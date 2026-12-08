@@ -771,6 +771,17 @@ fun App(
                 }
             }
 
+            // MCP set_current_view (SPEC-mcp-settings-sync D-M7.4): navigate the running UI to a
+            // filter the agent requested. The tool records the selection preference itself; this
+            // only closes the loop for the visible screen - the drawer mirror below then follows
+            // automatically, because setFilter is the single source of truth.
+            val mcpTaskRequests = koinInject<TaskRequests>()
+            LaunchedEffect(mcpTaskRequests) {
+                mcpTaskRequests.filterRequests.collect { encoded ->
+                    filterCodec.decode(encoded)?.let { taskListViewModel?.setFilter(it) }
+                }
+            }
+
             // The one place the drawer's selection is set. Everywhere that changes the filter -
             // the drawer itself, the list and tag dialogs, the seed above, a restored back stack -
             // goes through the task list view model, so mirroring it here rather than at each of

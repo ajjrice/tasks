@@ -31,6 +31,16 @@ class TaskRequests {
     private val _snoozeRequests = Channel<Long>(Channel.BUFFERED)
     val snoozeRequests: Flow<Long> = _snoozeRequests.receiveAsFlow()
 
+    // MCP set_current_view (SPEC-mcp-settings-sync D-M7): show a filter in the task list.
+    // Same request-channel shape as open requests — the tool writes the recorded selection
+    // itself and uses this only for the live navigation, so it works headless too.
+    private val _filterRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val filterRequests: SharedFlow<String> = _filterRequests
+
+    /** True when a UI is collecting and the request was queued; false when nothing is listening. */
+    fun showFilter(encodedFilter: String): Boolean =
+        _filterRequests.subscriptionCount.value > 0 && _filterRequests.tryEmit(encodedFilter)
+
     suspend fun open(destination: TaskEditDestination): Boolean {
         if (!accepting.value) {
             return false
