@@ -193,6 +193,10 @@ data class Task @OptIn(ExperimentalSerializationApi::class) constructor(
                 && order == original.order
                 && status == original.status
                 && projectRules == original.projectRules
+                // repeatFrom rides X-TASKS-REPEAT-FROM on the VTODO: a settings-only change
+                // must mark the row dirty or it never pushes, the server keeps serving the old
+                // value, and every unrelated push from any device re-stamps its own stale copy.
+                && repeatFrom == original.repeatFrom
     }
 
     fun microsoftUpToDate(original: Task?): Boolean {
