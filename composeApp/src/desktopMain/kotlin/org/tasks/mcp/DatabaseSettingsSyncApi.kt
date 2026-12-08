@@ -170,7 +170,7 @@ class DatabaseSettingsSyncApi(
                 "Unknown level '$level' - use info, warn, or error"
             }
         }
-        val matched = syncLog.snapshot()
+        val matched = syncLog.snapshot().asReversed()
             .filter { sinceAtMs == null || it.atMs >= sinceAtMs }
             .filter { lane == null || it.lane == lane }
             .filter { level == null || it.level.name.equals(level, ignoreCase = true) }
