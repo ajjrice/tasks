@@ -157,7 +157,9 @@ class SettingsSyncCoordinator(
      * Lane-level ts derived exactly the way the lane itself derives it for push. Null when the
      * lane is inert here (not live, unhosted, or nothing local to store yet).
      */
-    private suspend fun localLaneTs(wireName: String, account: CaldavAccount?): Long? {        if (account?.uuid == null || wireName !in LIVE_LANES) return null
+    private suspend fun localLaneTs(wireName: String, account: CaldavAccount?): Long? {
+        val accountUuid = account?.uuid ?: return null
+        if (wireName !in LIVE_LANES) return null
         val accountId = account.id ?: return null
         val needsIdentity = wireName == LaneWire.FILTER_SETTINGS || wireName == LaneWire.LIST_VIEW_SETTINGS
         val identity = if (needsIdentity) {
@@ -170,7 +172,7 @@ class SettingsSyncCoordinator(
                 identity?.let { FilterSettingsLane(filterDao, it, filterTombstones, syncLog) }
             LaneWire.LIST_VIEW_SETTINGS ->
                 ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog, identity)
-            LaneWire.LIST_ORDERING -> ListOrderingLane(caldavDao, account.uuid, syncLog)
+            LaneWire.LIST_ORDERING -> ListOrderingLane(caldavDao, accountUuid, syncLog)
             else -> null
         }
         if (lane == null) return null
@@ -211,10 +213,3 @@ data class LaneStatus(
     /** Lane-level local stamp derived by the lane itself; null when the lane is inert here. */
     val localLaneTs: Long?,
 )
-
-    companion object {
-        /** DD8 rate-limit preference, seconds; 30 s default. */
-        val MIN_INTERVAL_SEC = longPreferencesKey("settings.sync.min.interval")
-        const val DEFAULT_MIN_INTERVAL_SEC = 30L
-    }
-}
