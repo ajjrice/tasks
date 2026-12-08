@@ -13,6 +13,7 @@ enum class SyncSource(val showIndicator: Boolean, val immediate: Boolean = true)
     ACCOUNT_ADDED(true),
     PURCHASE_COMPLETED(true),
     SHARING_CHANGE(true),
+    MCP(true),
     ;
 
     fun upgrade(other: SyncSource): SyncSource = when {

@@ -1,6 +1,8 @@
 package org.tasks.caldav.settings
 
 import androidx.datastore.preferences.core.longPreferencesKey
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import org.tasks.broadcast.RefreshBroadcaster
 import org.tasks.caldav.CaldavClient
 import org.tasks.data.dao.CaldavDao
@@ -44,9 +46,14 @@ class SettingsSyncCoordinator(
         return LaneWire.PAYLOAD_NAMES.any { designations.storeAccountId(it) == accountId }
     }
 
-    suspend fun syncLanes(account: CaldavAccount, client: CaldavClient, manual: Boolean) {
-        val accountUuid = account.uuid ?: return
-        val accountId = account.id ?: return
+    /**
+     * MCP settings surface (SPEC-mcp-settings-sync D-M1/D-M3): the lanes this pass actually
+     * drove, so a manual lane pass can report per-lane outcomes without scraping the debug
+     * log. The periodic hitch (DD8) ignores the return value.
+     */
+    suspend fun syncLanes(account: CaldavAccount, client: CaldavClient, manual: Boolean): List<LaneReport> {
+        val accountUuid = account.uuid ?: return emptyList()
+        val accountId = account.id ?: return emptyList()
 
         val lanes = mutableListOf<SettingsLane>()
         // D9/DD11 identity snapshot shared by the filter codec and the view lane owner-key
@@ -68,12 +75,12 @@ class SettingsSyncCoordinator(
         if (designations.storeAccountId(LaneWire.LIST_ORDERING) == accountId) {
             lanes += ListOrderingLane(caldavDao, accountUuid, syncLog)
         }
-        if (lanes.isEmpty()) return
+        if (lanes.isEmpty()) return emptyList()
 
         val principal = client.principal()
         if (principal == null) {
             syncLog.warn(LaneWire.FILTER_SETTINGS, "no principal URL on $accountUuid; lane pass skipped")
-            return
+            return emptyList()
         }
 
         val minIntervalMillis =
@@ -84,7 +91,7 @@ class SettingsSyncCoordinator(
         } catch (e: Exception) {
             // Lane failure must never fail the task sync it hitches (DD8); it is logged, not thrown.
             lanes.forEach { syncLog.error(it.wireName, "lane pass failed: ${e.message}") }
-            return
+            return lanes.map { LaneReport(it.wireName, LaneOutcome.PUSH_REFUSED, "pass failed: ${e.message}") }
         }
         reports.forEach { report ->
             val detail = report.detail?.let { ": $it" } ?: ""
@@ -103,7 +110,107 @@ class SettingsSyncCoordinator(
         if (reports.any { it.outcome == LaneOutcome.PULLED }) {
             refreshBroadcaster?.broadcastRefresh()
         }
+        return reports
     }
+
+    /**
+     * Read-only lane observability for the MCP settings surface: one row per registered lane —
+     * live flag, designated host, engine state-store fields, and the local lane stamp derived
+     * from the live lanes' own [SettingsLane.localModel] (the same derivation the push side
+     * uses, never a reimplementation). Access stays inside the lane subsystem: MCP reads this,
+     * never the state store directly (SPEC ground rules).
+     */
+    suspend fun laneStatuses(): List<LaneStatus> {
+        val minIntervalMillis =
+            tasksPreferences.get(MIN_INTERVAL_SEC, DEFAULT_MIN_INTERVAL_SEC) * 1000L
+        return LaneWire.PAYLOAD_NAMES.map { wireName ->
+            val hostAccountId = designations.storeAccountId(wireName)
+            val live = wireName in LIVE_LANES
+            val account = if (hostAccountId > 0L) caldavDao.getAccount(hostAccountId) else null
+            val accountUuid = account?.uuid
+            val twin = if (live && accountUuid != null) {
+                stateStore.get(stateKey(accountUuid, wireName, "twin"))
+            } else {
+                null
+            }
+            val last = if (live && accountUuid != null) {
+                stateStore.get(stateKey(accountUuid, wireName, "last"))?.toLongOrNull()
+            } else {
+                null
+            }
+            LaneStatus(
+                lane = wireName,
+                live = live,
+                hostAccountId = hostAccountId,
+                hostAccountName = account?.name,
+                hostAccountError = account?.error,
+                serverTwin = twin,
+                serverPresent = twin != null,
+                lastSyncAtMs = last,
+                nextPushEarliestAtMs = last?.plus(minIntervalMillis),
+                localLaneTs = localLaneTs(wireName, account),
+            )
+        }
+    }
+
+    /**
+     * Lane-level ts derived exactly the way the lane itself derives it for push. Null when the
+     * lane is inert here (not live, unhosted, or nothing local to store yet).
+     */
+    private suspend fun localLaneTs(wireName: String, account: CaldavAccount?): Long? {        if (account?.uuid == null || wireName !in LIVE_LANES) return null
+        val accountId = account.id ?: return null
+        val needsIdentity = wireName == LaneWire.FILTER_SETTINGS || wireName == LaneWire.LIST_VIEW_SETTINGS
+        val identity = if (needsIdentity) {
+            DaoFilterRefResolver(caldavDao).also { it.refresh() }
+        } else {
+            null
+        }
+        val lane: SettingsLane? = when (wireName) {
+            LaneWire.FILTER_SETTINGS ->
+                identity?.let { FilterSettingsLane(filterDao, it, filterTombstones, syncLog) }
+            LaneWire.LIST_VIEW_SETTINGS ->
+                ViewSettingsLane(tasksPreferences, ViewTombstones(tasksPreferences), syncLog, identity)
+            LaneWire.LIST_ORDERING -> ListOrderingLane(caldavDao, account.uuid, syncLog)
+            else -> null
+        }
+        if (lane == null) return null
+        val model = runCatching { lane.localModel() }.getOrNull() ?: return null
+        return (model["ts"] as? JsonPrimitive)?.longOrNull
+    }
+
+    private fun stateKey(accountUuid: String, lane: String, field: String) =
+        "lane.$accountUuid.$lane.$field"
+
+    companion object {
+        /** DD8 rate-limit preference, seconds; 30 s default. */
+        val MIN_INTERVAL_SEC = longPreferencesKey("settings.sync.min.interval")
+        const val DEFAULT_MIN_INTERVAL_SEC = 30L
+
+        /** Lanes with an implemented local model (DD10 "greyed until live"). */
+        val LIVE_LANES: Set<String> = setOf(
+            LaneWire.FILTER_SETTINGS,
+            LaneWire.LIST_VIEW_SETTINGS,
+            LaneWire.LIST_ORDERING,
+        )
+    }
+}
+
+/** One `get_settings_sync_status` row (SPEC D-M1): engine + designation state for one lane. */
+data class LaneStatus(
+    val lane: String,
+    val live: Boolean,
+    /** Local account id hosting the lane on this device, 0 when unhosted (DD2). */
+    val hostAccountId: Long,
+    val hostAccountName: String?,
+    val hostAccountError: String?,
+    /** Engine's last-seen server twin rev; presence implies the server property exists. */
+    val serverTwin: String?,
+    val serverPresent: Boolean,
+    val lastSyncAtMs: Long?,
+    val nextPushEarliestAtMs: Long?,
+    /** Lane-level local stamp derived by the lane itself; null when the lane is inert here. */
+    val localLaneTs: Long?,
+)
 
     companion object {
         /** DD8 rate-limit preference, seconds; 30 s default. */
