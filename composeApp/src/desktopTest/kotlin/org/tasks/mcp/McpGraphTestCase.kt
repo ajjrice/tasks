@@ -24,6 +24,8 @@ abstract class McpGraphTestCase {
 
     protected val filtersApi: DatabaseFiltersApi get() = koin.get()
 
+    protected val settingsApi: DatabaseSettingsSyncApi get() = koin.get()
+
     protected val db: Database get() = koin.get()
 
     @Before

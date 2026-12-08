@@ -868,6 +868,7 @@ class McpProtocolTest : McpGraphTestCase() {
             permissions = permissions,
             api = api,
             filters = filtersApi,
+            settings = settingsApi,
             log = ActivityLog(),
             onStateChange = { _, _ -> },
             requests = koin.get<org.tasks.TaskRequests>(),
@@ -904,6 +905,7 @@ class McpProtocolTest : McpGraphTestCase() {
             "list_task_lists",
             "list_tags", "list_places", "list_accounts", "list_reminders",
             "list_filters", "get_filter_tasks", "get_selected_filter", LIST_FILTER_CRITERIA,
+            "get_settings_sync_status", "get_settings_sync_log", "get_list_view_settings",
         )
 
         val WRITE_TOOLS = setOf(
@@ -912,6 +914,8 @@ class McpProtocolTest : McpGraphTestCase() {
             "create_tag", "update_tag", "delete_tag", "set_task_tags",
             "create_place", "update_place", "delete_place", "set_task_reminders",
             CREATE_FILTER, UPDATE_FILTER, "delete_filter",
+            "sync_settings_now", "set_lane_designation", "set_list_view_settings",
+            "set_current_view",
         )
     }
 }

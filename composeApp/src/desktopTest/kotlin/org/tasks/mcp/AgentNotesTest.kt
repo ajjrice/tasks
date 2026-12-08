@@ -54,6 +54,7 @@ class AgentNotesTest : McpGraphTestCase() {
             permissions = ToolPermissions.of(mode),
             api = api,
             filters = filtersApi,
+            settings = settingsApi,
             log = ActivityLog(),
             onStateChange = { _, _ -> },
         )

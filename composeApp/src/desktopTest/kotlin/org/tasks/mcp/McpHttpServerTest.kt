@@ -25,6 +25,7 @@ class McpHttpServerTest : McpGraphTestCase() {
             permissions = ToolPermissions.of(AccessMode.ReadOnly),
             api = api,
             filters = filtersApi,
+            settings = settingsApi,
             log = ActivityLog(),
             onStateChange = { _, _ -> },
         )
