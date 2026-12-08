@@ -1302,6 +1302,8 @@ private fun Server.registerWriteTools(api: DatabaseTasksApi, reg: Registration) 
 
 private fun Server.registerSettingsTools(settings: DatabaseSettingsSyncApi, reg: Registration) {
 
+    val statusFields = DatabaseSettingsSyncApi.StatusRow.serializer().descriptor.fieldNames()
+
     tool(
         reg, "get_settings_sync_status",
         title = "Settings-sync lane status",
@@ -1315,11 +1317,14 @@ private fun Server.registerSettingsTools(settings: DatabaseSettingsSyncApi, reg:
             Read this before set_lane_designation or sync_settings_now.
         """.trimIndent(),
         readOnly = true,
-        schema = schema {},
+        schema = schema {
+            fields("lane", statusFields)
+        },
     ) { args ->
+        val projection = Projection.of(args.strings("fields"), statusFields, setOf("lane"))
         val rows = settings.laneStatuses()
         buildJsonObject {
-            put("lanes", json.encodeToJsonElement(rows))
+            put("lanes", projection.apply(json.encodeToJsonElement(rows)))
             settings.currentView()?.let { put("current_view", json.encodeToJsonElement(it)) }
         }.toString() to "${rows.size} lane(s)"
     }
