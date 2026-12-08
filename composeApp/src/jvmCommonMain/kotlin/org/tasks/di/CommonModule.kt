@@ -119,10 +119,10 @@ import java.util.Locale
 val commonModule = module {
     includes(coreModule)
 
-    single<BackgroundWork> {
-        val scope = get<CoroutineScope>()
-        val refreshScheduler = get<RefreshScheduler>()
-        val runner = SyncRunner(scope, get(), get(), { get() }, get()) { pass ->
+    single {
+        // Exposed as its own single so the MCP settings tools can hitch the SAME mutex the
+        // periodic pass uses (tryLanePass); a second instance would be a second mutex.
+        SyncRunner(get(), get(), get(), { get() }, get()) { pass ->
             val caldavSynchronizer = get<CaldavSynchronizer>()
             val etebaseSynchronizer = get<EtebaseSynchronizer>()
             pass.accounts(TYPE_CALDAV, TYPE_TASKS).forEach { account ->
@@ -153,6 +153,11 @@ val commonModule = module {
             }
             get<OpenTasksSyncer>().sync(hasPro = pass.hasPro)
         }
+    }
+    single<BackgroundWork> {
+        val scope = get<CoroutineScope>()
+        val refreshScheduler = get<RefreshScheduler>()
+        val runner = get<SyncRunner>()
         object : BackgroundWork {
             override fun updateCalendar(task: Task) {}
             override suspend fun scheduleRefresh(timestamp: Long) =

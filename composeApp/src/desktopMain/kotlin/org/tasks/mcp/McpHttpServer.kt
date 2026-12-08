@@ -29,6 +29,7 @@ class McpHttpServer(
     private val permissions: ToolPermissions,
     private val api: DatabaseTasksApi,
     private val filters: DatabaseFiltersApi,
+    private val settings: DatabaseSettingsSyncApi,
     private val log: ActivityLog,
     private val onStateChange: (Boolean, String?) -> Unit,
     private val analytics: org.tasks.analytics.Analytics? = null,
@@ -127,7 +128,7 @@ class McpHttpServer(
             ),
             instructions = instructions(),
         )
-        server.registerTasksTools(api, filters, permissions, log, analytics, requests, selection)
+        server.registerTasksTools(api, filters, settings, permissions, log, analytics, requests, selection)
         server.onConnect {
             log.record(
                 tool = "connect",

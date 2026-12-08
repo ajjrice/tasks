@@ -59,6 +59,7 @@ import org.tasks.kmp.JvmBuildConfig
 import org.tasks.kmp.createDataStore
 import org.tasks.kmp.dataStoreFileName
 import org.tasks.mcp.DatabaseFiltersApi
+import org.tasks.mcp.DatabaseSettingsSyncApi
 import org.tasks.mcp.DatabaseTasksApi
 import org.tasks.mcp.DesktopMcpServerController
 import org.tasks.mcp.McpServerController
@@ -300,11 +301,33 @@ actual fun platformModule(): Module = module {
     single { DatabaseTasksApi(engine = get(), writer = get()) }
     single { DatabaseFiltersApi(filterDao = get(), engine = get(), preferences = get(), codec = get(), provider = get(), taskListMetadataDao = get(), tombstones = get()) }
     single {
+        DatabaseSettingsSyncApi(
+            settingsSync = get(),
+            designations = get(),
+            syncLog = get(),
+            caldavDao = get(),
+            filterDao = get(),
+            tagDataDao = get(),
+            locationDao = get(),
+            taskDao = get(),
+            tasksPreferences = get(),
+            globalPreferences = get(),
+            codec = get(),
+            clientProvider = get(),
+            syncRunner = get(),
+            reporting = get(),
+            broadcaster = get(),
+            taskRequests = get(),
+            engine = get(),
+        )
+    }
+    single {
         DesktopMcpServerController(
             preferences = get(),
             encryption = get(),
             api = get(),
             filters = get(),
+            settings = get(),
             analytics = get(),
             scope = get(),
             requests = get(),
