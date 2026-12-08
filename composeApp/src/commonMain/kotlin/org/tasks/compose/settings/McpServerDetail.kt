@@ -67,6 +67,7 @@ import tasks.kmp.generated.resources.mcp_tools_group_filters
 import tasks.kmp.generated.resources.mcp_tools_group_lists
 import tasks.kmp.generated.resources.mcp_tools_group_places
 import tasks.kmp.generated.resources.mcp_tools_group_reminders
+import tasks.kmp.generated.resources.mcp_tools_group_settings
 import tasks.kmp.generated.resources.mcp_tools_group_tags
 import tasks.kmp.generated.resources.mcp_tools_group_tasks
 import tasks.kmp.generated.resources.mcp_tools_summary
