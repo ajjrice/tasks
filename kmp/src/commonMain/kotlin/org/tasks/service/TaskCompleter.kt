@@ -30,13 +30,8 @@ sealed interface CompletionResult {
 
     /**
      * The task is queued behind an incomplete earlier sibling in a `sequential`
-     * project (or hangs below a task that is) — the same closure that greys the
-     * row out in the list.
-     */
-    /**
-     * The task is queued behind an incomplete earlier sibling in a `sequential`
-     * project — the DIRECT guard only (v10): subtasks of a gated project are
-     * completable even while the project row itself greys out in the list.
+     * project — the DIRECT guard only (v10/v11): subtasks of a gated project
+     * are completable, and no surface treats them as blocked.
      */
     data class BlockedBySequence(val taskId: Long, val openSiblings: List<Long> = emptyList()) : CompletionResult
 }

@@ -3,36 +3,32 @@ package org.tasks.data
 import org.tasks.data.dao.APPLE_EPOCH
 
 /**
- * Sequence-block predicates, v10 (SPEC-sequential-projects.md): ONE shared base
- * case, TWO probes, because the grey-out and the completion guard answer
- * different questions.
+ * Sequence-block predicate, v11 (SPEC-sequential-projects.md): ONE probe for
+ * every surface — grey-out, blocked filter, hidden counts, API `blocked` field,
+ * and the completion guard. v10's display closure ("the whole gated branch
+ * dims and hides together") cost a blocked project with live subtasks its
+ * entire visibility under *show blocked = off*, and greyed children that v10
+ * itself declared completable. v11 (Alex's ruling) removes the downward
+ * inheritance: a gated project dims; its children are ordinary rows — work
+ * *inside* a step, not a later step, on every surface.
  *
- * Base case (`sequence-blocked directly`): incomplete, not deleted, child of a
- * `sequential` project, with an incomplete non-deleted sibling sorting strictly
- * ahead under ORDER_BY_MANUAL (IFNULL(created-epoch) fallback, id tie-break for
- * equal orders).
+ * Base case (`sequence-blocked directly`) — the whole definition now:
+ * incomplete, not deleted, child of a `sequential` project, with an incomplete
+ * non-deleted sibling sorting strictly ahead under ORDER_BY_MANUAL
+ * (IFNULL(created-epoch) fallback, id tie-break for equal orders).
  *
- * [BLOCKED_TREE_PROBE_SQL] — DISPLAY closure: base case plus descendants of
- * blocked rows. Used by the per-row list scalar (TaskListQuery), the blocked
- * filter, and the API `blocked` field. It answers "what is workable now?":
- * work queued behind a gate — including work inside a gated branch — is not the
- * work of the day, so the whole gated branch dims and hides together.
- *
- * [SEQUENCE_GUARD_PROBE_SQL] — COMPLETION GUARD: base case only, no recursive
- * arm. Used by TaskDao.isSequenceBlocked / TaskCompleter. It answers "does
- * completing this violate a stated ordering rule?": `sequential` orders a
- * project's DIRECT children; a subtask is work *inside* a step, not a later
- * step, so completing it off-turn violates nothing. (v9 shipped the closure to
- * both surfaces and silently over-extended O11 — subtasks of a gated project
- * became un-completable behind a sibling gate. v10 restores the split.)
+ * The two constants are the same SQL today, kept under both names because the
+ * surfaces read them independently and the API/guard anchors differ only in
+ * call-site wording; a future divergence must be a spec amendment, not an
+ * edit.
  *
  * Both fragments are the prefix of a `SELECT 1` statement; the caller supplies
- * the task anchor as the final operand (e.g. `... WHERE blocked_tree.id = <id>`
- * / `... AND seq_blocked._id = <id>`).
+ * the task anchor as the final operand (e.g. `... AND seq_blocked._id = <id>`).
  *
  * The `children` (dependent-project) block deliberately joins NEITHER: it
  * exists to gate the project's own completion; its direct children are
- * precisely the live work.
+ * precisely the live work. Its own visibility exemption lives with the
+ * blocked filter (TaskListQuery), v11.
  *
  * Note the backticks around `order`: SQLite 3.52 made it a reserved word.
  */
@@ -53,19 +49,11 @@ internal const val SEQUENCE_BLOCK_CONDITIONS_BODY: String =
         "                          = IFNULL(seq_blocked.`order`, (seq_blocked.created - $APPLE_EPOCH) / 1000)" +
         "                          AND earlier_sibling._id < seq_blocked._id)))"
 
-/** Display closure: direct sequence-blocked rows plus their incomplete descendants. */
+/** Display probe, v11: directly sequence-blocked rows only — descendants are free. */
 const val BLOCKED_TREE_PROBE_SQL: String =
-    "WITH RECURSIVE blocked_tree(id) AS (" +
-        " SELECT seq_blocked._id FROM tasks AS seq_blocked WHERE" +
-        SEQUENCE_BLOCK_CONDITIONS_BODY +
-        " UNION" +
-        " SELECT descendant._id FROM tasks AS descendant" +
-        " JOIN blocked_tree ON descendant.parent = blocked_tree.id" +
-        " WHERE descendant.completed = 0 AND descendant.deleted = 0)" +
-        " SELECT 1 FROM blocked_tree WHERE blocked_tree.id ="
-
-/** Completion guard: directly sequence-blocked rows only — descendants are free. */
-const val SEQUENCE_GUARD_PROBE_SQL: String =
     " SELECT seq_blocked._id FROM tasks AS seq_blocked WHERE" +
         SEQUENCE_BLOCK_CONDITIONS_BODY +
         " AND seq_blocked._id ="
+
+/** Completion guard: the same base case (v11 unified display and guard). */
+const val SEQUENCE_GUARD_PROBE_SQL: String = BLOCKED_TREE_PROBE_SQL

@@ -170,12 +170,9 @@ FROM (
     /**
      * True when completing the task would violate the `sequential` ordering
      * rule: it is an incomplete direct child of a `sequential` project with an
-     * incomplete sibling sorting ahead (v10 guard probe — NO descendant
-     * closure; subtasks of a gated project are completable, see
-     * SPEC-sequential-projects.md v10). The list grey-out deliberately uses
-     * the wider display closure (BLOCKED_TREE_PROBE_SQL): the guard asks "does
-     * this break an ordering rule?", the grey-out asks "what is workable
-     * now?".
+     * incomplete sibling sorting ahead (v11 guard probe — base case only,
+     * same SQL as the display probe; SPEC-sequential-projects.md v10
+     * established the base case, v11 unified every surface on it).
      */
     @Query("SELECT EXISTS (" + SEQUENCE_GUARD_PROBE_SQL + " :taskId)")
     abstract suspend fun isSequenceBlocked(taskId: Long): Boolean
