@@ -35,13 +35,14 @@ internal object TaskListQueryNonRecursive {
         val joinedQuery = JOINS + if (filter is AstridOrderingFilter) filter.getSqlQuery() else filter.sql!!
         // "Show blocked" off: prepend the blocked condition to the filter's WHERE clause.
         // Filter SQL is QueryTemplate output — the outer WHERE is the first one; subquery
-        // WHEREs only follow within its conjunctions.
+        // WHEREs only follow within its conjunctions. v11: BLOCKED_HIDE_SQL exempts
+        // blocked rows with live subtasks (visible + dimmed, children as normal).
         val scopedQuery = if (preferences.showBlocked) {
             joinedQuery
         } else {
             joinedQuery.replaceFirst(
                 Regex("(?i)\\bWHERE\\b"),
-                "WHERE NOT ${TaskListQuery.BLOCKED_CONDITION_SQL} AND",
+                "WHERE NOT ${TaskListQuery.BLOCKED_HIDE_SQL} AND",
             )
         }
         val sortMode = preferences.sortMode

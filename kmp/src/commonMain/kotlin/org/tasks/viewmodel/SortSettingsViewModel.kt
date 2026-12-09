@@ -80,6 +80,7 @@ open class SortSettingsViewModel(
                 showCompleted = preferences.showCompleted,
                 showCompletedSubtasks = preferences.showCompletedSubtasks,
                 showHidden = preferences.showHidden,
+                showBlocked = preferences.showBlocked,
             )
         }
     }

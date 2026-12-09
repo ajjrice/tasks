@@ -13,10 +13,11 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
 
 /**
  * "Show blocked" sort setting: with showBlocked = false the list query omits
- * blocked rows entirely (both query paths); with the default true they remain,
- * projected as blocked for the grey-out. Sequence blocks propagate down the tree
- * (v9), so with hiding on, a blocked row leaves with its (equally blocked) subtree;
- * the project's live leader and its subtree stay visible.
+ * blocked rows (both query paths); with the default true they remain,
+ * projected as blocked for the grey-out. v11 (SPEC-sequential-projects.md):
+ * no downward inheritance — descendants of a gated row are ordinary — and a
+ * blocked row with live subtasks is EXEMPT from hiding: it stays visible and
+ * dimmed so its subtree stays reachable.
  */
 class BlockedVisibilityQueryTest : DatabaseTest() {
     private val taskDao = db.taskDao()
@@ -85,22 +86,60 @@ class BlockedVisibilityQueryTest : DatabaseTest() {
     }
 
     @Test
-    fun hidingRemovesDependentParentWithIncompleteChildren() = runBlocking {
+    fun hidingRemovesDependentParentOnlyWhenItHasNoLiveChildren() = runBlocking {
+        // v11: the children-rule block IS "has incomplete children", so such a
+        // project is exactly the exempt case - visible and dimmed, with its
+        // children as ordinary rows.
         val project = newTask("project", projectRules = "children")
         newTask("c1", parent = project.id, order = 1)
         assertBothPaths(showBlocked = true, expected = listOf("project", "c1"))
-        assertBothPaths(showBlocked = false, expected = listOf("c1"))
+        assertBothPaths(showBlocked = false, expected = listOf("project", "c1"))
     }
 
     @Test
-    fun hidingRemovesTheWholeBlockedSubtree() = runBlocking {
-        // v9: sequence blocks propagate DOWN the tree, so the descendant of a blocked
-        // row is itself blocked — with "show blocked" off the entire subtree disappears.
+    fun blockedParentWithActiveSubtaskStaysVisibleAndDimmed() = runBlocking {
+        // Alex's Weekly Review case: a sequence-gated project with live
+        // subtasks must survive show-blocked=off - parent visible+dimmed,
+        // children rendered as normal rows.
+        val seq = newTask("seq", projectRules = "sequential")
+        newTask("leader", parent = seq.id, order = 1)
+        val gated = newTask("gated", parent = seq.id, order = 2)
+        newTask("work", parent = gated.id, order = 1)
+        assertBothPaths(showBlocked = false, expected = listOf("seq", "leader", "gated", "work"))
+        val rows = taskDao.fetchTasks(
+            TaskListQuery.getQuery(
+                DefaultQueryPreferences().apply { showBlocked = false },
+                filter,
+            )
+        ).associate { it.title!! to it.isBlocked }
+        assertTrue("gated parent stays dimmed", rows.getValue("gated"))
+        assertFalse("children render as normal", rows.getValue("work"))
+        assertFalse("subtasks of the leader are ordinary", rows.getValue("leader"))
+    }
+
+    @Test
+    fun blockedLeafWithoutChildrenIsStillHidden() = runBlocking {
+        // The exemption rescues parents with live work below them, not dead
+        // ends: a blocked leaf whose only child is completed stays hidden.
+        // (The completed child itself is an ordinary row and shows —
+        // showCompleted defaults to true in these tests.)
+        val project = newTask("project", projectRules = "sequential")
+        newTask("c1", parent = project.id, order = 1)
+        val gated = newTask("c2", parent = project.id, order = 2)
+        newTask("done", parent = gated.id, order = 1, completed = true)
+        assertBothPaths(showBlocked = false, expected = listOf("project", "c1", "done"))
+    }
+
+    @Test
+    fun blockedSubtreeStaysWholeAndVisible() = runBlocking {
+        // v11: the gated row keeps its flag, its descendants are ordinary -
+        // with hiding on, the exempt parent and its now-unblocked subtree all
+        // stay visible (the v9 closure that dropped the whole subtree is gone).
         val project = newTask("project", projectRules = "sequential")
         newTask("c1", parent = project.id, order = 1)          // leader: incomplete, unblocked
         val blocked = newTask("c2", parent = project.id, order = 2)
         newTask("sub", parent = blocked.id, order = 1)
-        assertBothPaths(showBlocked = false, expected = listOf("project", "c1"))
+        assertBothPaths(showBlocked = false, expected = listOf("project", "c1", "c2", "sub"))
         assertBothPaths(showBlocked = true, expected = listOf("project", "c1", "c2", "sub"))
     }
 

@@ -62,11 +62,10 @@ object TaskListQuery {
         "(CASE WHEN EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id) THEN 1 ELSE 0 END)"
 
     /**
-     * Full per-row blocked predicate: sequence-blocked (shared closure with the
-     * completion guard), or the `children` (dependent-project) rule with
-     * incomplete direct children. Same definition as the projected scalars above
-     * and TaskContainer.isBlocked — used by the "show blocked = off" filter to
-     * omit blocked rows from the list.
+     * Full per-row blocked predicate: sequence-blocked (the base case shared
+     * with the completion guard), or the `children` (dependent-project) rule
+     * with incomplete direct children. Same definition as the projected scalars
+     * above and TaskContainer.isBlocked — this is what the grey-out marks.
      */
     val BLOCKED_CONDITION_SQL =
         "(EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id)" +
@@ -75,6 +74,22 @@ object TaskListQuery {
             "          WHERE blocked_children.parent = tasks._id" +
             "            AND blocked_children.completed = 0" +
             "            AND blocked_children.deleted = 0) > 0))"
+
+    /**
+     * What the "show blocked = off" filter actually hides (v11,
+     * SPEC-sequential-projects.md): blocked rows WITHOUT live subtasks.
+     * A blocked row with an incomplete, non-deleted child stays visible and
+     * dimmed — its subtree is the live work and must stay reachable (Alex:
+     * the `Weekly Review` project vanishing under the filter was the bug).
+     * For the `children` rule the block condition IS "has incomplete
+     * children", so such projects are never hidden.
+     */
+    val BLOCKED_HIDE_SQL =
+        "($BLOCKED_CONDITION_SQL" +
+            " AND NOT EXISTS (SELECT 1 FROM tasks AS exempt_child" +
+            "                  WHERE exempt_child.parent = tasks._id" +
+            "                    AND exempt_child.completed = 0" +
+            "                    AND exempt_child.deleted = 0))"
 
     @JvmStatic
     fun getQuery(
