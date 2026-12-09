@@ -258,9 +258,11 @@ class ResetSyncTest : DatabaseTest() {
 
         val puts = requests().filter { it.method == "PUT" }
         assertEquals(2, puts.size)
-        // The stored etag travels verbatim as the conditional token (opaque to us)
+        // RFC 7232 requires quoted entity-tags; Radicale compares the raw
+        // header against its quoted etag with no unquoting, so the quotes are
+        // load-bearing — pin them exactly (unquoted = permanent false 412s).
         puts.forEach { put ->
-            assertEquals("etag-1", put.getHeader("If-Match")?.removeSurrounding("\""))
+            assertEquals("\"etag-1\"", put.getHeader("If-Match"))
         }
         val retried = puts.last().body.readUtf8()
         assertTrue(retried.contains("SUMMARY:Garden supplies"))

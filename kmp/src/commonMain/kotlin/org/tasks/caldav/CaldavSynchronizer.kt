@@ -587,7 +587,14 @@ class CaldavSynchronizer(
         val data = iCal.toVtodo(account, calendar, caldavTask, task)
         val requestBody = ByteArrayContent(data, MIME_ICALENDAR)
         val storedEtag = caldavTask.etag?.takeIf { it.isNotBlank() }
-        val headers = storedEtag?.let { headersOf(HttpHeaders.IfMatch, it) } ?: Headers.Empty
+        // RFC 7232: If-Match carries quoted entity-tags. Radicale compares the
+        // raw header against its stored etag (already quoted, put.py) with no
+        // unquoting — sending the bare value NEVER matches there, so an
+        // unquoted If-Match produces permanent false 412s (observed live).
+        // dav4jvm strips quotes on parse, so we re-add them here.
+        val headers = storedEtag?.let {
+            headersOf(HttpHeaders.IfMatch, if (it.startsWith("\"")) it else "\"$it\"")
+        } ?: Headers.Empty
         try {
             val remote = DavResource(
                 httpClient = httpClient,

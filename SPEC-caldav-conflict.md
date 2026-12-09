@@ -36,6 +36,17 @@ password-wait leaves hours-stale dirty rows queued for blind push.
 
 ## Design
 
+### L0 — Quoted entity-tags (v1.1, found in the field 2026-12-09 18:49Z)
+Radicale compares the raw `If-Match` header against its stored etag — which
+is a QUOTED string by design (`item.etag` “Encoded as quoted-string, RFC
+2616”; `put.py` does `item.etag != environ[HTTP_IF_MATCH]` with no
+unquoting). dav4jvm strips quotes when parsing `ETag` responses, so the
+client MUST re-quote when sending `If-Match`. An unquoted value never
+matches: every conditional push false-412s, the merge retry false-412s the
+same way, and the row is stuck dirty with a persistent account error.
+MockWebServer cannot catch this (it does not evaluate preconditions) — the
+exact-header form is pinned in tests instead.
+
 ### L1 — Conditional push (the fix)
 
 `pushTask` update path (stored etag present):
