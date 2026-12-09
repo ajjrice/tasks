@@ -1,7 +1,7 @@
 # SPEC — Project rules: `sequential` & `dependent` subtask gating (single property design)
 
 **Branch:** `sequential-projects` (started 2026-11-30 at `dbdeb41f75` = bench tip)
-**Status:** **spec v8 — ALL design questions LOCKED (01:39 GMT, Alex: "Agreed, go!")** — implementation starting.
+**Status:** **spec v10** — v8 design LOCKED (Alex: "Agreed, go!"); v9 (blocked propagates down) amended by v10 (guard/display split, 2026-12-09 — see tail).
 One new property/column, rule-token grammar covering today's two booleans
 AND the deferred cross-list kind 3.
 
@@ -281,3 +281,58 @@ transitive downward:
   descendants (UI snackbar, API IllegalArgumentException — same surfaces as
   the children-rule refusal; string generalized to "Blocked by unfinished
   tasks").
+
+## Amendment v10 (2026-12-09): guard/display split — subtasks of gated projects are completable
+
+Found in live use (Alex, 2026-12-09): `A/ Major Functional Omissions` is
+`sequential`; `P/ Tasks can block start of other tasks` sits behind the open
+gate `A/ Inbox processing workflow` — correct — but its subtasks
+`Check why sync is not working` / `Option to hide blocked tasks` were also
+refused at completion, with a misleading "Blocked by unfinished tasks" toast
+on tasks that have no subtasks at all.
+
+Ruling (Alex 15:05 GMT): the v9 downward closure is CORRECT for *display* —
+grey-out and the blocked filter answer "what is workable now?", and work
+inside a gated branch is not the work of the day. But it is WRONG for the
+*completion guard*: completing a subtask of a gated project violates no
+ordering rule. The `sequential` rule orders a project's direct children;
+a subtask is work *inside* a step, not a later step. Checking off subtasks
+of a gated project must be permitted; completing the gated project itself
+must stay refused until its turn.
+
+Split (one shared base case, two probes):
+
+```
+DISPLAY (unchanged, full v9 closure):
+  blocked_display(X) = sequence_blocked_direct(X)
+                     ∨ (X incomplete ∧ non-deleted descendant of blocked_display)
+  → grey-out, blocked filter, hidden counts, MCP `blocked` field
+
+GUARD (v10: base case only):
+  blocked_complete(X) = sequence_blocked_direct(X)
+                      = X incomplete ∧ parent has `sequential`
+                        ∧ an incomplete sibling sorts strictly ahead
+  → TaskDao.isSequenceBlocked → TaskCompleter refusal
+```
+
+- `BLOCKED_TREE_PROBE_SQL` stays as-is for all display/API surfaces; a new
+  `SEQUENCE_GUARD_PROBE_SQL` (same builder, recursive arm removed) feeds only
+  the completion guard. The two can never disagree on the part they share.
+- Recovers the O11 ruling that v9 silently over-extended: `sequential` never
+  stops you ticking subtasks off — v9 generalised the grey-out and took the
+  guard down with it.
+- Nested `sequential` still orders at each level: a subtask that is itself a
+  direct child of another `sequential` project is guarded by the base case at
+  its own level.
+- `children` rule and its refusal are untouched.
+- Companion UX fix (this is what made the bug confusing): the refusal
+  snackbar must name the actual blocker and distinguish the two refusal
+  types — `BlockedBySubtasks` ("Waiting on: <open children>") vs
+  `BlockedBySequence` ("Waiting on: <earlier sibling>"), whose fixes are
+  different. The `CompletionResult` already carries the blocker ids; the UI
+  throws the detail away.
+- Implementation status: NOT YET IMPLEMENTED — spec only (2026-12-09).
+  Tests: existing descendant-blocked *completion* assertions flip to Applied;
+  all grey-out/filter/API assertions unchanged; add regression = subtask of a
+  gated project is `blocked=true` in the API yet completes via setComplete.
+
