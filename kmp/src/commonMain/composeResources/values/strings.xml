@@ -129,6 +129,8 @@
     <string name="show_less">Show less</string>
     <string name="blocked">Blocked</string>
     <string name="blocked_by_subtasks">Blocked by unfinished tasks</string>
+    <string name="blocked_by_sequence">Blocked by task order</string>
+    <string name="blocked_waiting_on">— waiting on:</string>
     <string name="project_rule_sequential_title">Sequential subtasks</string>
     <string name="project_rule_sequential_summary">Only the first unfinished subtask is active; later ones stay dimmed until their turn</string>
     <string name="project_rule_children_title">Wait for subtasks</string>

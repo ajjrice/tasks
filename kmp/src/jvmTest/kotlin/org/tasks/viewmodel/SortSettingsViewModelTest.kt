@@ -56,4 +56,21 @@ class SortSettingsViewModelTest {
         assertFalse(viewModel.state.value.manualSort)
         assertEquals(SortHelper.SORT_DUE, viewModel.state.value.sortMode)
     }
+
+    @Test
+    fun syncFromPreferencesPicksUpAGlobalToggleMadeByAnotherSheet() {
+        // Per-filter sheet VM over a GLOBAL preference: another pane's sheet
+        // writes showHidden directly; this instance's switch would otherwise
+        // keep displaying its construction-time snapshot while the list
+        // already honours the new value.
+        assertFalse(viewModel.state.value.showHidden)
+
+        preferences.showHidden = true // another pane's SortSettingsViewModel
+
+        assertFalse(viewModel.state.value.showHidden) // still stale until opened
+
+        viewModel.syncFromPreferences() // wired to sheet-open
+
+        assertTrue(viewModel.state.value.showHidden)
+    }
 }

@@ -179,7 +179,7 @@ class ApiWriter(
         }
         if (result is CompletionResult.BlockedBySequence) {
             throw IllegalArgumentException(
-                "Task ${result.taskId} is queued behind an incomplete task in a sequential project"
+                "Task ${result.taskId} is queued behind incomplete earlier siblings ${result.openSiblings} in a sequential project"
             )
         }
     }

@@ -176,27 +176,34 @@ class TaskCompleterTest : DatabaseTest() {
     @Test
     fun aLaterChildOfASequentialProjectRefusesOutOfTurnCompletion() = runBlocking {
         val project = newTask("project", projectRules = "sequential")
-        newTask("leader", parent = project.id)
+        val leader = newTask("leader", parent = project.id)
         val later = newTask("later", parent = project.id)
 
         val result = completer.setComplete(later, true)
 
-        assertEquals(CompletionResult.BlockedBySequence(later.id), result)
+        assertEquals(CompletionResult.BlockedBySequence(later.id, listOf(leader.id)), result)
         assertEquals(0L, completionOf(later))
     }
 
     @Test
-    fun aDescendantBehindASequentialGateRefusesCompletion() = runBlocking {
+    fun aDescendantOfAGatedProjectCompletesFreelyWhileTheProjectStaysGated() = runBlocking {
+        // v10 guard/display split (SPEC-sequential-projects.md): `sequential`
+        // orders a project's DIRECT children; a subtask is work inside a step,
+        // not a later step, so it completes even while its gated parent row is
+        // greyed out and its own completion is refused.
         val project = newTask("project", projectRules = "sequential")
         val leader = newTask("leader", parent = project.id)
         val gated = newTask("gated", parent = project.id)
         val sub = newTask("sub", parent = gated.id)
 
-        assertEquals(CompletionResult.BlockedBySequence(sub.id), completer.setComplete(sub, true))
-
-        // Once the gate opens, the subtree works again.
-        assertEquals(CompletionResult.Applied, completer.setComplete(leader, true, includeChildren = false))
         assertEquals(CompletionResult.Applied, completer.setComplete(sub, true, includeChildren = false))
+        assertTrue(completionOf(sub) > 0)
+
+        // The gated direct child is still queued behind the leader.
+        assertEquals(
+            CompletionResult.BlockedBySequence(gated.id, listOf(leader.id)),
+            completer.setComplete(gated, true, includeChildren = false),
+        )
     }
 
     @Test

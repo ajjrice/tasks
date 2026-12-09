@@ -51,6 +51,37 @@ open class SortSettingsViewModel(
     private val _viewState = MutableStateFlow(initialState)
     val state = _viewState.asStateFlow()
 
+    /**
+     * Re-read the backing preferences into the view state. The sheet's VM is
+     * per-filter while several of these fields (show unstarted, show
+     * completed, …) are GLOBAL preferences: a toggle made in another pane's
+     * sheet changes the effective query without touching this instance's
+     * construction-time snapshot, so the switch would display a stale value
+     * while the list correctly honoured the live preference. Call this
+     * whenever the sheet opens (or the filter changes) so the switches always
+     * reflect what the query will actually read.
+     */
+    fun syncFromPreferences() {
+        _viewState.update {
+            ViewState(
+                manualSort = preferences.isManualSort,
+                astridSort = preferences.isAstridSort,
+                groupMode = preferences.groupMode,
+                groupAscending = preferences.groupAscending,
+                completedMode = preferences.completedMode,
+                completedAscending = preferences.completedAscending,
+                completedAtBottom = preferences.completedTasksAtBottom,
+                sortMode = preferences.sortMode,
+                sortAscending = preferences.sortAscending,
+                subtaskMode = preferences.subtaskMode,
+                subtaskAscending = preferences.subtaskAscending,
+                showCompleted = preferences.showCompleted,
+                showCompletedSubtasks = preferences.showCompletedSubtasks,
+                showHidden = preferences.showHidden,
+            )
+        }
+    }
+
     val forceReload: Boolean
         get() = initialState.manualSort != _viewState.value.manualSort
                 || initialState.astridSort != _viewState.value.astridSort

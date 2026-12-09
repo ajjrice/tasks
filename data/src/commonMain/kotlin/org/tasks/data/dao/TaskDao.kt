@@ -1,7 +1,7 @@
 package org.tasks.data.dao
 
 import androidx.room3.Dao
-import org.tasks.data.BLOCKED_TREE_PROBE_SQL
+import org.tasks.data.SEQUENCE_GUARD_PROBE_SQL
 import androidx.room3.Insert
 import androidx.room3.Query
 import androidx.room3.RawQuery
@@ -168,12 +168,39 @@ FROM (
     abstract suspend fun getIncompleteChildrenIds(id: Long): List<Long>
 
     /**
-     * True when the task is sequence-blocked: a later incomplete child within a
-     * `sequential` project, or an incomplete descendant of one. Same closure as
-     * the list grey-out (BLOCKED_TREE_PROBE_SQL), so the guard and the UI agree.
+     * True when completing the task would violate the `sequential` ordering
+     * rule: it is an incomplete direct child of a `sequential` project with an
+     * incomplete sibling sorting ahead (v10 guard probe — NO descendant
+     * closure; subtasks of a gated project are completable, see
+     * SPEC-sequential-projects.md v10). The list grey-out deliberately uses
+     * the wider display closure (BLOCKED_TREE_PROBE_SQL): the guard asks "does
+     * this break an ordering rule?", the grey-out asks "what is workable
+     * now?".
      */
-    @Query("SELECT EXISTS (" + BLOCKED_TREE_PROBE_SQL + " :taskId)")
+    @Query("SELECT EXISTS (" + SEQUENCE_GUARD_PROBE_SQL + " :taskId)")
     abstract suspend fun isSequenceBlocked(taskId: Long): Boolean
+
+    /**
+     * The incomplete siblings that hold the sequence guard for the task: same
+     * base-case conditions as SEQUENCE_GUARD_PROBE_SQL, returning the blocker
+     * ids instead of a boolean, so the refusal can name what is being waited
+     * on. Empty when the task is not directly sequence-blocked.
+     */
+    @Query("SELECT earlier_sibling._id FROM tasks AS seq_blocked"
+            + " JOIN tasks AS earlier_sibling ON earlier_sibling.parent = seq_blocked.parent"
+            + "   AND earlier_sibling.completed = 0 AND earlier_sibling.deleted = 0"
+            + "   AND (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - " + APPLE_EPOCH + ") / 1000)"
+            + "        < IFNULL(seq_blocked.`order`, (seq_blocked.created - " + APPLE_EPOCH + ") / 1000)"
+            + "        OR (IFNULL(earlier_sibling.`order`, (earlier_sibling.created - " + APPLE_EPOCH + ") / 1000)"
+            + "            = IFNULL(seq_blocked.`order`, (seq_blocked.created - " + APPLE_EPOCH + ") / 1000)"
+            + "            AND earlier_sibling._id < seq_blocked._id))"
+            + " WHERE seq_blocked._id = :taskId"
+            + "   AND seq_blocked.completed = 0 AND seq_blocked.deleted = 0"
+            + "   AND EXISTS (SELECT 1 FROM tasks AS seq_parent"
+            + "               WHERE seq_parent._id = seq_blocked.parent"
+            + "                 AND instr(seq_parent.projectRules, 'sequential') > 0)"
+            + " ORDER BY IFNULL(earlier_sibling.`order`, (earlier_sibling.created - " + APPLE_EPOCH + ") / 1000), earlier_sibling._id")
+    abstract suspend fun getSequenceBlockerIds(taskId: Long): List<Long>
 
     @Query("""
 WITH RECURSIVE recursive_tasks (task) AS (

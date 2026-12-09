@@ -33,7 +33,12 @@ sealed interface CompletionResult {
      * project (or hangs below a task that is) — the same closure that greys the
      * row out in the list.
      */
-    data class BlockedBySequence(val taskId: Long) : CompletionResult
+    /**
+     * The task is queued behind an incomplete earlier sibling in a `sequential`
+     * project — the DIRECT guard only (v10): subtasks of a gated project are
+     * completable even while the project row itself greys out in the list.
+     */
+    data class BlockedBySequence(val taskId: Long, val openSiblings: List<Long> = emptyList()) : CompletionResult
 }
 
 class TaskCompleter(
@@ -48,6 +53,9 @@ class TaskCompleter(
     private val soundPlayer: SoundPlayer,
     private val refusals: CompletionRefusals = CompletionRefusals(),
 ) {
+    private suspend fun titlesOf(ids: List<Long>): List<String> =
+        taskDao.fetch(ids).mapNotNull { it.title }.filter { it.isNotBlank() }
+
     suspend fun setComplete(taskId: Long, completed: Boolean = true): CompletionResult =
         taskDao
             .fetch(taskId)
@@ -70,14 +78,15 @@ class TaskCompleter(
             val blockers = taskDao.getIncompleteChildrenIds(item.id)
             if (blockers.isNotEmpty()) {
                 Logger.d(TAG) { "Completion of ${item.id} refused: open subtasks $blockers" }
-                refusals.report()
+                refusals.report(CompletionRefusals.Kind.SUBTASKS, titlesOf(blockers))
                 return CompletionResult.BlockedBySubtasks(item.id, blockers)
             }
         }
         if (completed && taskDao.isSequenceBlocked(item.id)) {
-            Logger.d(TAG) { "Completion of ${item.id} refused: queued behind an incomplete task in a sequential project" }
-            refusals.report()
-            return CompletionResult.BlockedBySequence(item.id)
+            val blockers = taskDao.getSequenceBlockerIds(item.id)
+            Logger.d(TAG) { "Completion of ${item.id} refused: queued behind incomplete siblings $blockers in a sequential project" }
+            refusals.report(CompletionRefusals.Kind.SEQUENCE, titlesOf(blockers))
+            return CompletionResult.BlockedBySequence(item.id, blockers)
         }
         val completionDate = if (completed) completedAt.takeIf { it > 0 } ?: currentTimeMillis() else 0L
         ArrayList<Task?>()
