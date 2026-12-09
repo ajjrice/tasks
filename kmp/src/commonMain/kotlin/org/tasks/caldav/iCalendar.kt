@@ -245,6 +245,16 @@ class iCalendar(
         val original = task.copy()
         task.applyRemote(remote, local)
         caldavTask.applyRemote(remote, local)
+        // SPEC-due-divergence F2: the remote moved a date field and the merge
+        // declined to adopt it (true local-vs-remote conflict). Marking this
+        // row synced would silently discard the remote change forever — keep
+        // it dirty instead so the next push resolves it deterministically.
+        // taskSaver.save cannot mark dirty here (SUPPRESS_SYNC is set below),
+        // so dirty marking goes through dirtyDao directly.
+        val rejectedRemoteChange = local != null && (
+            (remote.due != local.due && task.dueDate != remote.due.toAdoptedDue(task)) ||
+                (remote.dtStart != local.dtStart && task.hideUntil != remote.dtStart.toAdoptedStart(task))
+            )
         val remoteModificationDate = task.modificationDate
 
         val remoteAck = remote.lastAck ?: 0
@@ -311,9 +321,12 @@ class iCalendar(
             task.modificationDate = remoteModificationDate
         }
         taskSaver.save(task, original, dirty = false)
+        if (rejectedRemoteChange) {
+            dirtyDao.setDirty(listOf(task.id))
+        }
         if (!account.isOpenTasks) vtodoCache.putVtodo(calendar, caldavTask, vtodo)
         caldavTask.etag = eTag
-        if (dirty) {
+        if (dirty || rejectedRemoteChange) {
             // Keep the task dirty so the merged result is pushed next sync; do NOT markSynced (it
             // would clear a never-pushed (dirty_version=1, synced_version=0) row). dirty implies the
             // caldav row already exists, so a plain update is correct.
@@ -348,11 +361,76 @@ class iCalendar(
             is ICalDate.Date -> createDueDate(URGENCY_SPECIFIC_DAY, localMillis())
         }
 
+        // SPEC-due-divergence F1: guards must never compare raw millis. A
+        // date-only row stores local noon (seconds == 0), the writer emits
+        // VALUE=DATE *or* TZID midnight depending on start-time presence,
+        // clamps DTSTART to min(due, hide), and the reader bumps timed
+        // values to seconds == :01. Exact equality read those representation
+        // artifacts as local edits and rejected every remote due change on
+        // rolling checklists (incident 2026-12-09: PM checklist frozen at
+        // Nov 29 while the server said Dec 10). Canonical question: does the
+        // cached copy match what THIS row would write to the wire? Compared
+        // at minute precision, representation-neutral on both ends.
         fun ICalDate?.matchesDue(task: org.tasks.data.entity.Task): Boolean = when (this) {
             null -> task.dueDate == 0L
-            is ICalDate.DateTime -> toDueMillis() == task.dueDate
+            is ICalDate.DateTime -> {
+                val wire = rowDueWireMillis(task)
+                wire > 0 && millis.startOfMinute() == wire.startOfMinute()
+            }
             is ICalDate.Date -> !task.hasDueTime() && task.dueDate > 0 && this == task.dueDate.startOfDay().toICalDate()
         }
+
+        fun ICalDate?.matchesStart(task: org.tasks.data.entity.Task): Boolean = when (this) {
+            null -> task.hideUntil == 0L
+            is ICalDate.DateTime -> {
+                val wire = rowStartWireMillis(task)
+                wire > 0 && millis.startOfMinute() == wire.startOfMinute()
+            }
+            is ICalDate.Date -> !task.hasStartTime() && task.hideUntil > 0 && this == (task.hideUntil + ONE_DAY / 2).toICalDate()
+        }
+
+        /** DUE value this row would serialize (mirrors applyLocal). */
+        private fun rowDueWireMillis(task: org.tasks.data.entity.Task): Long = when {
+            task.dueDate <= 0 -> 0
+            task.hasDueTime() -> task.dueDate
+            else -> task.dueDate.startOfDay()
+        }
+
+        /** DTSTART value this row would serialize (mirrors applyLocal clamp). */
+        private fun rowStartWireMillis(task: org.tasks.data.entity.Task): Long {
+            var startDate = if (task.hasStartTime()) {
+                task.hideUntil.startOfMinute()
+            } else {
+                task.hideUntil.startOfDay()
+            }
+            val due = rowDueWireMillis(task)
+            if (due > 0) {
+                startDate = min(due, startDate)
+            }
+            return startDate
+        }
+
+        /**
+         * Canonical due adoption for an existing row (local base present): a
+         * TZID date-time landing on a date-only row is re-created as a
+         * date-only due (noon), so pulls never silently convert "due Dec 10"
+         * into "due Dec 10 00:00".
+         */
+        fun ICalDate?.toAdoptedDue(task: org.tasks.data.entity.Task): Long = when {
+            this == null -> 0
+            this is ICalDate.DateTime && task.dueDate > 0
+                && millis.startOfMinute() == rowDueWireMillis(task).startOfMinute() ->
+                task.dueDate // wire-equivalent pull: row representation untouched
+            this is ICalDate.DateTime && !task.hasDueTime() ->
+                if (task.dueDate > 0 && startOfDay(millis) == startOfDay(task.dueDate)) {
+                    task.dueDate // same-day pull: row representation untouched
+                } else {
+                    createDueDate(URGENCY_SPECIFIC_DAY, millis)
+                }
+            else -> toDueMillis()
+        }
+
+        private fun startOfDay(millis: Long) = millis.startOfDay()
 
         fun ICalDate?.applyStart(task: org.tasks.data.entity.Task) {
             task.hideUntil = toStartMillis(task)
@@ -364,10 +442,19 @@ class iCalendar(
             is ICalDate.Date -> task.createHideUntil(HIDE_UNTIL_SPECIFIC_DAY, localMillis())
         }
 
-        fun ICalDate?.matchesStart(task: org.tasks.data.entity.Task): Boolean = when (this) {
-            null -> task.hideUntil == 0L
-            is ICalDate.DateTime -> toStartMillis(task) == task.hideUntil
-            is ICalDate.Date -> !task.hasStartTime() && task.hideUntil > 0 && this == (task.hideUntil + ONE_DAY / 2).toICalDate()
+        /** Canonical dtstart adoption for an existing row (see toAdoptedDue). */
+        fun ICalDate?.toAdoptedStart(task: org.tasks.data.entity.Task): Long = when {
+            this == null -> 0
+            task.hideUntil > 0 && (this as? ICalDate.DateTime)?.millis?.startOfMinute()
+                == rowStartWireMillis(task).startOfMinute() ->
+                task.hideUntil // wire-equivalent pull: keeps the row's unclamped value
+            this is ICalDate.DateTime && !task.hasStartTime() ->
+                if (task.hideUntil > 0 && startOfDay(millis) == startOfDay(task.hideUntil)) {
+                    task.hideUntil // same-day pull: keeps hide-until-due linkage
+                } else {
+                    task.createHideUntil(HIDE_UNTIL_SPECIFIC_DAY, millis)
+                }
+            else -> toStartMillis(task)
         }
 
         fun String.supportsReminders(): Boolean {

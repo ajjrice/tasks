@@ -24,15 +24,20 @@ import org.tasks.caldav.LineSeparatorFixtures.DAMAGED
 import org.tasks.caldav.LineSeparatorFixtures.NOTES
 import org.tasks.caldav.LineSeparatorFixtures.VTODO
 import org.tasks.caldav.LineSeparatorFixtures.multiget
+import org.tasks.caldav.iCalendar.Companion.applyLocal
 import org.tasks.data.MergedGeofence
 import org.tasks.data.TaskSaver
+import org.tasks.data.createDueDate
+import org.tasks.data.createHideUntil
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavCalendar
 import org.tasks.data.entity.CaldavTask
 import org.tasks.data.entity.Place
 import org.tasks.data.entity.Task
+import org.tasks.icalendar.VTodo
 import org.tasks.icalendar.isWellFormedICalendar
 import org.tasks.icalendar.parseVTodos
+import org.tasks.icalendar.serialize
 import org.tasks.location.LocationService
 import org.tasks.location.MapPosition
 import org.tasks.preferences.AppPreferences
@@ -40,6 +45,8 @@ import org.tasks.preferences.TasksPreferences
 import org.tasks.reminders.Random
 import org.tasks.service.TaskCleanup
 import org.tasks.service.TaskDeleter
+import org.tasks.time.DateTime
+import java.util.TimeZone
 
 class ResetSyncTest : DatabaseTest() {
     @get:Rule val folder = TemporaryFolder()
@@ -338,6 +345,101 @@ class ResetSyncTest : DatabaseTest() {
         assertEquals("$CUT_OFF_NOTES, rake", taskDao.fetch(id)!!.notes)
         assertEquals("$CUT_OFF_NOTES\\, rake", unfoldedDescription(requests().puts().single()))
     }
+
+    // ---- SPEC-due-divergence ----
+
+    /** Fixtures speak Europe/London (DST-aware) regardless of the CI zone. */
+    private fun <T> london(block: () -> T): T {
+        val previous = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+            return block()
+        } finally {
+            TimeZone.setDefault(previous)
+        }
+    }
+
+    /**
+     * The PM self-care checklist shape: date-only due + timed hideUntil. The
+     * wire carries DUE;TZID midnight, which used to freeze the local due
+     * against every remote change (exact-equality guard read the
+     * representation artifact as a local edit, then marked the row synced).
+     */
+    private suspend fun pushedChecklist(): Pair<Long, String> {
+        val task = Task(
+            title = "P/ PM Self Care Checklist",
+            dueDate = createDueDate(Task.URGENCY_SPECIFIC_DAY, DateTime(2026, 12, 1).millis),
+        ).also { taskDao.createNew(it) }
+        task.hideUntil = task.createHideUntil(
+            Task.HIDE_UNTIL_SPECIFIC_DAY_TIME,
+            DateTime(2026, 12, 1, 9, 0).millis,
+        )
+        taskDao.update(task)
+        caldavDao.insert(
+            CaldavTask(task = task.id, calendar = calendar.uuid, remoteId = "remote-1", obj = OBJ, etag = "etag-1")
+        )
+        val wire = VTodo(uid = "remote-1").apply { applyLocal(CaldavTask(calendar = "c"), task) }.serialize()
+        val caldavTask = caldavDao.getTask(task.id)!!
+        // The row is meant to have been pushed and synced already: clear the
+        // never-pushed (dirty_version=1, synced_version=0) birth state.
+        dirtyDao.setDirtyState(caldavTask.id, 1, 1)
+        vtodoCache.putVtodo(calendar, caldavTask, wire)
+        return task.id to wire
+    }
+
+    private fun remoteDueShift(wire: String, from: String, to: String): String {
+        val shifted = Regex("DUE;TZID=([^:]+):$from").replace(wire) { m ->
+            "DUE;TZID=${m.groupValues[1]}:$to"
+        }
+        assertTrue("fixture must contain DUE;TZID=…:$from\n$wire", shifted != wire)
+        return shifted
+    }
+
+    @Test
+    fun remoteDueChangeOnChecklistRowIsAdoptedNotFrozen() = london { runBlocking {
+        val (id, wire) = pushedChecklist()
+        val remoteWire = remoteDueShift(wire, "20261201T000000", "20261204T000000")
+
+        iCal.fromVtodo(
+            account, calendar, caldavDao.getTask(id),
+            parseVTodos(remoteWire).single(), remoteWire, OBJ, "etag-2",
+        )
+
+        val after = taskDao.fetch(id)!!
+        assertEquals(
+            "remote due change must be adopted on a date-only-due row",
+            createDueDate(Task.URGENCY_SPECIFIC_DAY, DateTime(2026, 12, 4).millis),
+            after.dueDate,
+        )
+        assertFalse(dirtyDao.isDirty(caldavDao.getTask(id)!!.id)!!)
+        assertEquals("etag-2", caldavDao.getTask(id)!!.etag)
+    } }
+
+    @Test
+    fun dateConflictKeepsTheRowDirtyInsteadOfSilentlyFreezing() = london { runBlocking {
+        val (id, wire) = pushedChecklist()
+        // Local due moved (dirty flag lost — the FP5 rollover disease) while
+        // the server copy also moved: a true conflict. Neither value may be
+        // marked-synced into oblivion; the row must stay dirty for the push.
+        taskDao.update(
+            taskDao.fetch(id)!!.copy(
+                dueDate = createDueDate(Task.URGENCY_SPECIFIC_DAY, DateTime(2026, 11, 25).millis),
+            )
+        )
+        val remoteWire = remoteDueShift(wire, "20261201T000000", "20261204T000000")
+
+        iCal.fromVtodo(
+            account, calendar, caldavDao.getTask(id),
+            parseVTodos(remoteWire).single(), remoteWire, OBJ, "etag-2",
+        )
+
+        assertEquals(
+            "local due wins the conflict (local-priority merge)",
+            createDueDate(Task.URGENCY_SPECIFIC_DAY, DateTime(2026, 11, 25).millis),
+            taskDao.fetch(id)!!.dueDate,
+        )
+        assertTrue("conflict must not be marked synced", dirtyDao.isDirty(caldavDao.getTask(id)!!.id)!!)
+    } }
 
     companion object {
         private const val HOME_SET = "/dav/calendars/user/foo/"

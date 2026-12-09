@@ -7,6 +7,8 @@ import org.tasks.caldav.iCalendar.Companion.order
 import org.tasks.caldav.iCalendar.Companion.parent
 import org.tasks.caldav.iCalendar.Companion.projectRules
 import org.tasks.caldav.iCalendar.Companion.repeatFrom
+import org.tasks.caldav.iCalendar.Companion.toAdoptedDue
+import org.tasks.caldav.iCalendar.Companion.toAdoptedStart
 import org.tasks.caldav.iCalendar.Companion.toDueMillis
 import org.tasks.caldav.iCalendar.Companion.toStartMillis
 import org.tasks.data.entity.CaldavTask
@@ -129,13 +131,15 @@ private fun Recur?.matchesStored(recurrence: String?): Boolean {
 
 private fun org.tasks.data.entity.Task.applyDue(remote: VTodo, local: VTodo?) {
     if (local == null || local.due.matchesDue(this)) {
-        dueDate = remote.due.toDueMillis()
+        // First download keeps upstream representation; merges with a base
+        // adopt the value canonical for this row (SPEC-due-divergence F1).
+        dueDate = if (local == null) remote.due.toDueMillis() else remote.due.toAdoptedDue(this)
     }
 }
 
 private fun org.tasks.data.entity.Task.applyStart(remote: VTodo, local: VTodo?) {
     if (local == null || local.dtStart.matchesStart(this)) {
-        hideUntil = remote.dtStart.toStartMillis(this)
+        hideUntil = if (local == null) remote.dtStart.toStartMillis(this) else remote.dtStart.toAdoptedStart(this)
     }
 }
 
