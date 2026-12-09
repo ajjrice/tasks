@@ -331,8 +331,63 @@ GUARD (v10: base case only):
   `BlockedBySequence` ("Waiting on: <earlier sibling>"), whose fixes are
   different. The `CompletionResult` already carries the blocker ids; the UI
   throws the detail away.
+- Implementation status: IMPLEMENTED (2026-12-09, commit 33ddfd23ec) —
+  guard split + blocker-naming snackbar landed; full jvmTest green
+  (2376 cases; one unrelated cross-test flake re-verified passing in
+  isolation). The DISPLAY half of this amendment is superseded by v11 the
+  same day; the guard split stands.
+
+## Amendment v11 (2026-12-09): no downward inheritance; blocked parents with active subtasks stay visible
+
+Found in live use (Alex, 2026-12-09): with *show blocked = off*, the
+`Weekly Review` project vanished from the list. It is blocked, and the v10
+display closure marked its subtasks blocked too — so a blocked project with
+live subtasks disappeared wholesale, taking its (workable, completable,
+v10-blessed) children with it.
+
+Ruling (Alex 17:20 GMT): even with *show blocked* off, a blocked project
+that has active subtasks stays displayed — dimmed, with its children
+rendered **as normal** (undimmed, never hidden). The children of a gated
+project are work *inside* the step; they were never "queued behind the
+gate", so they never had anything to inherit.
+
+This retires the v10 display/guard split by moving DISPLAY down to the
+guard's base case — ONE probe for every surface again (grey-out, blocked
+filter, hidden counts, API `blocked` field, completion guard), the v9
+shared-fragment design restored but base-only:
+
+```
+blocked(X) = sequence_blocked_direct(X)
+           = X incomplete ∧ non-deleted ∧ parent has `sequential`
+             ∧ an incomplete non-deleted sibling sorts strictly ahead
+```
+
+- `BLOCKED_TREE_PROBE_SQL`'s recursive arm is DELETED; descendants no
+  longer inherit the block on any surface. A gated project dims; its
+  children render as ordinary rows and the API reports them
+  `blocked=false`. (Supersedes v10's "API `blocked` keeps the closure"
+  deviation: the field mirrors the screen, and the screen now says the
+  children are fine.)
+- The `children` rule is unchanged — it never propagated down either.
+- **Blocked-filter exemption** (*show blocked* = off): a blocked row is
+  hidden only when it has no active subtasks. A blocked row with ≥1
+  incomplete, non-deleted child stays visible and dimmed — its subtree is
+  the live work and must stay reachable:
+
+```
+hide(X) = blocked(X) ∧ ¬∃ child (incomplete ∧ non-deleted)
+```
+
+  For the `children` rule the block condition *is* "has incomplete
+  children", so such projects are never hidden by the filter — they show
+  dimmed with their children. ("This project is waiting on its own open
+  subtasks" is information about live work, not a reason to hide it.)
+- Hidden-count surfaces count only rows the exemption does not rescue.
+- The completion guard is untouched from v10 — base case, now
+  definitionally the same probe.
+- Tests: descendant-blocked *display/grey-out/API* assertions flip to
+  not-blocked; the filter gains the exemption cases (blocked project with
+  active subtask: visible + dimmed; blocked leaf: hidden; children-rule
+  project: never hidden). Completion assertions keep v10 values.
 - Implementation status: NOT YET IMPLEMENTED — spec only (2026-12-09).
-  Tests: existing descendant-blocked *completion* assertions flip to Applied;
-  all grey-out/filter/API assertions unchanged; add regression = subtask of a
-  gated project is `blocked=true` in the API yet completes via setComplete.
 
