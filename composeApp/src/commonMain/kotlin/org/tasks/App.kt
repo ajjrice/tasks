@@ -347,7 +347,9 @@ import org.tasks.viewmodel.SortSettingsViewModel
 import org.tasks.viewmodel.TaskEditViewModel
 import org.tasks.viewmodel.TaskListViewModel
 import tasks.kmp.generated.resources.Res
+import tasks.kmp.generated.resources.blocked_by_sequence
 import tasks.kmp.generated.resources.blocked_by_subtasks
+import tasks.kmp.generated.resources.blocked_waiting_on
 import tasks.kmp.generated.resources.sync_now
 import tasks.kmp.generated.resources.no_task_selected
 import tasks.kmp.generated.resources.add_account
@@ -2180,14 +2182,30 @@ fun App(
                     pendingSaves.acknowledgeSaveFailure()
                 }
             }
-            // A dependent project refusing completion while subtasks are open is a
-            // no-op write; the refusal must still be visible (spec: refusal surfaces a
-            // short explanation). Same sticky-host pattern as save failures above.
-            val blockedMessage = stringResource(Res.string.blocked_by_subtasks)
+            // A blocked completion (dependent project with open subtasks, or a
+            // sequential queue with an earlier incomplete sibling) is a no-op
+            // write; the refusal must still be visible (spec: refusal surfaces
+            // a short explanation naming the blocker).
+            // A refusal is a no-op write; it must still say what it waits on.
+            // The two kinds have different fixes (open subtasks vs an earlier
+            // sibling in a sequential queue), and a generic toast sent users
+            // hunting for open subtasks a level below the real blocker
+            // (SPEC-sequential-projects.md v10). Same sticky-host pattern as
+            // save failures above.
+            val blockedSubtasks = stringResource(Res.string.blocked_by_subtasks)
+            val blockedSequence = stringResource(Res.string.blocked_by_sequence)
+            val waitingOn = stringResource(Res.string.blocked_waiting_on)
             LaunchedEffect(Unit) {
                 while (true) {
-                    completionRefusals.pending.first { it > 0 }
-                    saveErrorSnackbar.showSnackbar(blockedMessage)
+                    val refusal = completionRefusals.pending.first { it != null }
+                    val base = when (refusal!!.kind) {
+                        org.tasks.service.CompletionRefusals.Kind.SUBTASKS -> blockedSubtasks
+                        org.tasks.service.CompletionRefusals.Kind.SEQUENCE -> blockedSequence
+                    }
+                    val names = refusal.blockerTitles.take(3).joinToString(", ")
+                    saveErrorSnackbar.showSnackbar(
+                        if (names.isBlank()) base else "$base $waitingOn $names"
+                    )
                     completionRefusals.acknowledge()
                 }
             }
@@ -2607,6 +2625,13 @@ private fun TaskListScreen(
     )
     val sortState by sortViewModel.state.collectAsState()
     var showSortSheet by remember { mutableStateOf(false) }
+    // The sheet's VM is per-filter but several switches (show unstarted,
+    // show completed) edit GLOBAL preferences; another pane's toggle changes
+    // the live query without touching this VM's snapshot. Re-sync on open so
+    // the switches can't display a stale value against a freshly-honoured list.
+    LaunchedEffect(showSortSheet) {
+        if (showSortSheet) sortViewModel.syncFromPreferences()
+    }
     var editListCalendarId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editTagUuid by rememberSaveable { mutableStateOf<String?>(null) }
     var editFilterId by rememberSaveable { mutableStateOf<Long?>(null) }

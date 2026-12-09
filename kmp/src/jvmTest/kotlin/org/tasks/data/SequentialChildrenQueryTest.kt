@@ -136,7 +136,7 @@ class SequentialChildrenQueryTest : DatabaseTest() {
     }
 
     @Test
-    fun descendantsOfABlockedSiblingAreBlockedToo() = runBlocking {
+    fun descendantsOfABlockedSiblingAreOrdinaryRows() = runBlocking {
         val project = newTask("project", projectRules = "sequential")
         val leader = newTask("c1", parent = project.id, order = 1)
         val gated = newTask("c2", parent = project.id, order = 2)
@@ -144,14 +144,16 @@ class SequentialChildrenQueryTest : DatabaseTest() {
         val deep = newTask("deep", parent = sub.id, order = 1)
         val leaderSub = newTask("leader-sub", parent = leader.id, order = 1)
 
-        // The whole subtree behind a gate waits; the leader's own subtree works.
+        // v11: the gate dims exactly its direct child. Subtasks are work
+        // *inside* the step, not a later step - they never inherit the block
+        // (SPEC-sequential-projects.md v11).
         assertBothPaths(
             mapOf(
                 "project" to false,
                 "c1" to false,
                 "c2" to true,
-                "sub" to true,
-                "deep" to true,
+                "sub" to false,
+                "deep" to false,
                 "leader-sub" to false,
             )
         )
@@ -165,7 +167,7 @@ class SequentialChildrenQueryTest : DatabaseTest() {
         newTask("sub", parent = gated.id, order = 1)
 
         // With the gate itself closed, nothing behind it is blocked - the
-        // closure only walks incomplete, live rows.
+        // base case matches only direct children of a `sequential` parent.
         assertBothPaths(mapOf("project" to false, "c1" to false, "c2" to false, "sub" to false))
     }
 

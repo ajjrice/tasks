@@ -54,8 +54,9 @@ object TaskListQuery {
 
     /**
      * Sequence-block flag per row; see BLOCKED_TREE_PROBE_SQL (data module)
-     * for the closure semantics — a blocked row is greyed like an unstarted
+     * for the base-case definition — a blocked row is greyed like an unstarted
      * task, and the same probe gates completion attempts (TaskCompleter).
+     * v11: no downward inheritance; descendants of a gated row are ordinary.
      */
     val BLOCKED_BY_SEQUENCE_SQL =
         "(CASE WHEN EXISTS ($BLOCKED_TREE_PROBE_SQL tasks._id) THEN 1 ELSE 0 END)"

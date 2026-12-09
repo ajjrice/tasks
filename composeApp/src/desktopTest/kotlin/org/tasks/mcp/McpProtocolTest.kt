@@ -726,7 +726,7 @@ class McpProtocolTest : McpGraphTestCase() {
     }
 
     @Test
-    fun blockedMarksEverythingQueuedBehindASequentialGate() = withClient(AccessMode.ReadWrite) { client ->
+    fun blockedMarksTheGatedRowButNotItsSubtasks() = withClient(AccessMode.ReadWrite) { client ->
         val project = client.body(
             "create_tasks",
             buildJsonObject {
@@ -775,10 +775,12 @@ class McpProtocolTest : McpGraphTestCase() {
             },
         )
 
+        // v11 (SPEC-sequential-projects.md): no downward inheritance - the
+        // flag marks exactly the row behind the gate, never its subtree.
         val byTitle = client.rows("list_tasks", "tasks", "title", "blocked")
             .associate { it.getValue("title").jsonPrimitive.content to (it["blocked"]?.jsonPrimitive?.boolean == true) }
         assertEquals(
-            mapOf("project" to false, "c1" to false, "c2" to true, "sub" to true),
+            mapOf("project" to false, "c1" to false, "c2" to true, "sub" to false),
             byTitle.filterKeys { it in setOf("project", "c1", "c2", "sub") },
         )
 
