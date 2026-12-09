@@ -7,6 +7,7 @@ import at.bitfire.dav4jvm.ktor.DavResource
 import at.bitfire.dav4jvm.ktor.Response
 import at.bitfire.dav4jvm.ktor.exception.DavException
 import at.bitfire.dav4jvm.ktor.exception.HttpException
+import at.bitfire.dav4jvm.ktor.exception.PreconditionFailedException
 import at.bitfire.dav4jvm.ktor.exception.ServiceUnavailableException
 import at.bitfire.dav4jvm.ktor.exception.UnauthorizedException
 import at.bitfire.dav4jvm.property.caldav.CalendarColor
@@ -23,10 +24,12 @@ import org.tasks.service.TaskDeleter
 import org.tasks.data.dao.DirtyDao
 import io.ktor.client.HttpClient
 import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
 import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.headersOf
 import tasks.kmp.generated.resources.Res
 import tasks.kmp.generated.resources.password_required
 import tasks.kmp.generated.resources.subscription_required
@@ -62,6 +65,7 @@ import org.tasks.caldav.property.Sharee
 import org.tasks.data.UUIDHelper
 import org.tasks.data.dao.CaldavDao
 import org.tasks.data.dao.PrincipalDao
+import org.tasks.data.dao.TaskDao
 import org.tasks.data.entity.CaldavAccount
 import org.tasks.data.entity.CaldavAccount.Companion.ERROR_PURCHASE_TOKEN_IN_USE
 import org.tasks.data.entity.CaldavAccount.Companion.ERROR_UNAUTHORIZED
@@ -96,6 +100,7 @@ private class HomeSetNotFound(val notFound: HttpException) : Exception(notFound)
 class CaldavSynchronizer(
     private val caldavDao: CaldavDao,
     private val dirtyDao: DirtyDao,
+    private val taskDao: TaskDao,
     private val refreshBroadcaster: RefreshBroadcaster,
     private val taskDeleter: TaskDeleter,
     private val reporting: Reporting,
@@ -544,8 +549,6 @@ class CaldavSynchronizer(
             return
         }
         dirtyDao.withDirtyVersion(caldavTaskId, dirtyVersion) {
-            val data = iCal.toVtodo(account, calendar, caldavTask, task)
-            val requestBody = ByteArrayContent(data, MIME_ICALENDAR)
             val objPath = caldavTask.obj
                 ?: run {
                     Logger.e(TAG) { "null obj for caldavTask.id=${caldavTask.id} task.id=${task.id}" }
@@ -555,23 +558,87 @@ class CaldavSynchronizer(
                 ?: throw IllegalStateException("Push failed - missing UUID")
 
             try {
-                val remote = DavResource(
-                    httpClient = httpClient,
-                    location = httpUrl.child(objPath),
-                )
-                remote.put(requestBody) {
-                    fromHttpResponse(it)?.eTag?.takeIf(String::isNotBlank)?.let { etag ->
-                        caldavTask.etag = etag
-                    }
-                    vtodoCache.putVtodo(calendar, caldavTask, data.decodeToString())
-                }
-            } catch (e: HttpException) {
-                Logger.e(e) { e.message.orEmpty() }
-                throw e
+                putTask(httpClient, httpUrl, objPath, account, calendar, caldavTask, task)
+            } catch (e: PreconditionFailedException) {
+                // SPEC-caldav-conflict L1: the server copy moved since our stored
+                // etag. Merge it instead of clobbering it.
+                resolvePushConflict(e, httpClient, httpUrl, objPath, account, calendar, caldavTask, task)
             }
             caldavDao.update(caldavTask)
         }
         Logger.d(TAG) { "SENT $caldavTask" }
+    }
+
+    /**
+     * Conditional push (SPEC-caldav-conflict L1): when we hold a stored etag for
+     * the resource, the PUT carries `If-Match`, so a stale client gets a 412
+     * instead of silently overwriting a newer remote state. Servers that ignore
+     * `If-Match` behave exactly as before.
+     */
+    private suspend fun putTask(
+        httpClient: HttpClient,
+        httpUrl: Url,
+        objPath: String,
+        account: CaldavAccount,
+        calendar: CaldavCalendar,
+        caldavTask: CaldavTask,
+        task: Task,
+    ) {
+        val data = iCal.toVtodo(account, calendar, caldavTask, task)
+        val requestBody = ByteArrayContent(data, MIME_ICALENDAR)
+        val storedEtag = caldavTask.etag?.takeIf { it.isNotBlank() }
+        val headers = storedEtag?.let { headersOf(HttpHeaders.IfMatch, it) } ?: Headers.Empty
+        try {
+            val remote = DavResource(
+                httpClient = httpClient,
+                location = httpUrl.child(objPath),
+            )
+            remote.put(requestBody, headers) {
+                fromHttpResponse(it)?.eTag?.takeIf(String::isNotBlank)?.let { etag ->
+                    caldavTask.etag = etag
+                }
+                vtodoCache.putVtodo(calendar, caldavTask, data.decodeToString())
+            }
+        } catch (e: HttpException) {
+            Logger.e(e) { e.message.orEmpty() }
+            throw e
+        }
+    }
+
+    /**
+     * Refetch-merge-retry, once (SPEC-caldav-conflict L1). The GET + merge runs
+     * through the normal pull path ([iCalendar.fromVtodo]): fields we did not
+     * touch locally take the remote value, fields we genuinely changed survive
+     * (three-way merge, base = vtodoCache). The merged row is re-serialized and
+     * pushed once with the fresh etag as `If-Match`. A second 412 (or an
+     * unparseable refetch) propagates: the row stays dirty and the next sync
+     * retries. There is no unguarded write.
+     */
+    private suspend fun resolvePushConflict(
+        conflict: PreconditionFailedException,
+        httpClient: HttpClient,
+        httpUrl: Url,
+        objPath: String,
+        account: CaldavAccount,
+        calendar: CaldavCalendar,
+        caldavTask: CaldavTask,
+        task: Task,
+    ) {
+        Logger.w(TAG) { "PUSH CONFLICT (412) for ${calendar.name}/$objPath: refetch-merge-retry" }
+        val member = DavCalendar(httpClient, httpUrl)
+            .multiget(listOf(httpUrl.child(objPath)))
+            .members()
+            .firstOrNull { it.hrefName() == objPath }
+        val freshVtodo = member?.takeIf { it.isSuccess() }?.get(CalendarData::class)?.iCalendar
+        val freshEtag = member?.get(GetETag::class)?.eTag?.takeIf { it.isNotBlank() }
+        val remote = freshVtodo?.let { fromVtodo(it) }
+        if (member == null || !member.isSuccess() || remote == null || freshEtag == null) {
+            Logger.w(TAG) { "PUSH CONFLICT unresolved for $objPath: cannot refetch; row stays dirty" }
+            throw conflict
+        }
+        iCal.fromVtodo(account, calendar, caldavTask, remote, freshVtodo, objPath, freshEtag)
+        val merged = taskDao.fetch(task.id) ?: task
+        putTask(httpClient, httpUrl, objPath, account, calendar, caldavTask, merged)
     }
 
     suspend fun Response.principals(

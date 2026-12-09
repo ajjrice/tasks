@@ -44,6 +44,7 @@ class CalendarUrlSyncTest : DatabaseTest() {
     private val synchronizer = CaldavSynchronizer(
         caldavDao = caldavDao,
         dirtyDao = db.dirtyDao(),
+        taskDao = db.taskDao(),
         refreshBroadcaster = mock(),
         taskDeleter = TaskDeleter(
             deletionDao = db.deletionDao(),

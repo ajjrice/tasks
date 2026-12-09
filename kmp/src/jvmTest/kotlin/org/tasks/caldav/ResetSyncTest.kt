@@ -123,6 +123,7 @@ class ResetSyncTest : DatabaseTest() {
         CaldavSynchronizer(
             caldavDao = caldavDao,
             dirtyDao = dirtyDao,
+            taskDao = db.taskDao(),
             refreshBroadcaster = mock(),
             taskDeleter = taskDeleter,
             reporting = mock(),
@@ -230,6 +231,62 @@ class ResetSyncTest : DatabaseTest() {
         assertEquals(VTODO.let(::unfoldedDescription), unfoldedDescription(put))
         assertTrue(put.contains("X-APPLE-SORT-ORDER:123456"))
         assertFalse(dirtyDao.isDirty(caldavDao.getTask(id)!!.id)!!)
+    }
+
+    @Test
+    fun stalePushIsMergedNotClobbered() = runBlocking {
+        // SPEC-caldav-conflict L1: server moves between our query and our PUT
+        // (the PM-checklist race). The conditional PUT gets 412, we refetch,
+        // three-way merge, and push the MERGED result — never the stale row.
+        val id = damagedTask()
+        edit(id) { copy(title = "Garden supplies") }
+
+        server.enqueue(multiStatus(calendars()))                    // pull: nothing changed (same ctag)
+        server.enqueue(MockResponse().setResponseCode(412))         // our PUT loses the race
+        val remoteEdit = VTODO
+            .replace("SUMMARY:Shopping list", "SUMMARY:Renamed on another device")
+            .replace("PRIORITY:9", "PRIORITY:1")
+        server.enqueue(multiStatus(multiget("$HOME_SET$LIST/$OBJ", remoteEdit)))  // refetch
+        server.enqueue(MockResponse().setResponseCode(204).setHeader("ETag", "\"etag-2\"")) // retry
+
+        sync()
+
+        val task = taskDao.fetch(id)!!
+        assertEquals("Garden supplies", task.title)      // local edit kept (touched field)
+        assertEquals(Task.Priority.HIGH, task.priority)  // remote edit adopted (untouched field)
+        assertEquals(NOTES, task.notes)                  // remote repair adopted (untouched field)
+
+        val puts = requests().filter { it.method == "PUT" }
+        assertEquals(2, puts.size)
+        // The stored etag travels verbatim as the conditional token (opaque to us)
+        puts.forEach { put ->
+            assertEquals("etag-1", put.getHeader("If-Match")?.removeSurrounding("\""))
+        }
+        val retried = puts.last().body.readUtf8()
+        assertTrue(retried.contains("SUMMARY:Garden supplies"))
+        assertTrue(retried.contains("PRIORITY:1"))
+        assertEquals("etag-2", caldavDao.getTask(id)!!.etag?.removeSurrounding("\""))
+        assertFalse(dirtyDao.isDirty(caldavDao.getTask(id)!!.id)!!)
+    }
+
+    @Test
+    fun secondConflictLeavesTheRowDirty() = runBlocking {
+        // No unguarded write, ever: PUT 412s, refetch succeeds, retry PUT 412s
+        // again -> give up. The row stays dirty for the next sync; we never
+        // force-push over state we could not merge twice.
+        val id = damagedTask()
+        edit(id) { copy(title = "Garden supplies") }
+
+        server.enqueue(multiStatus(calendars()))
+        server.enqueue(MockResponse().setResponseCode(412))                 // PUT conflicts
+        val remoteEdit = VTODO.replace("PRIORITY:9", "PRIORITY:1")
+        server.enqueue(multiStatus(multiget("$HOME_SET$LIST/$OBJ", remoteEdit))) // refetch OK
+        server.enqueue(MockResponse().setResponseCode(412))                 // retry conflicts again
+
+        runCatching { synchronizer.sync(account, hasPro = true) }
+
+        assertTrue(dirtyDao.isDirty(caldavDao.getTask(id)!!.id)!!)
+        assertEquals(2, requests().count { it.method == "PUT" })
     }
 
     @Test

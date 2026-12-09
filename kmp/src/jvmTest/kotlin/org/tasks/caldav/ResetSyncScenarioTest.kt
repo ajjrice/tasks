@@ -146,6 +146,7 @@ class ResetSyncScenarioTest : DatabaseTest() {
         CaldavSynchronizer(
             caldavDao = caldavDao,
             dirtyDao = dirtyDao,
+            taskDao = db.taskDao(),
             refreshBroadcaster = mock(),
             taskDeleter = taskDeleter,
             reporting = mock(),

@@ -232,7 +232,13 @@ class iCalendar(
         }
         if (dirty && local == null) {
             if (!account.isOpenTasks) vtodoCache.putVtodo(calendar, caldavTask, vtodo)
-            caldavTask.etag = eTag
+            // SPEC-caldav-conflict L2: do NOT adopt the remote etag here. This
+            // row keeps unpushed local content, so the stored etag must stay
+            // stale — it is what makes the next conditional push 412 and force
+            // a refetch-merge instead of silently clobbering the newer remote
+            // state we are declining to merge (no common base available).
+            // The stale etag only costs a redundant refetch in a later
+            // changed-ctag pass.
             caldavDao.update(caldavTask)
             return
         }

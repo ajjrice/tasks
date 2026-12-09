@@ -33,6 +33,7 @@ class CaldavSyncErrorTest : DatabaseTest() {
     private val synchronizer = CaldavSynchronizer(
         caldavDao = caldavDao,
         dirtyDao = db.dirtyDao(),
+        taskDao = db.taskDao(),
         refreshBroadcaster = mock(),
         taskDeleter = mock(),
         reporting = reporting,
