@@ -163,6 +163,17 @@ FROM (
 
     suspend fun getChildren(id: Long): List<Long> = getChildren(listOf(id))
 
+    /**
+     * Direct children in the tree order the subtask list shows them (the
+     * manual/CalDAV sort - `order` column, creation time as the fallback).
+     * Completed and deleted excluded: the edit-pane navigation arrows
+     * (SPEC-edit-pane-navigation.md) walk this list for their up/down and
+     * first-child jumps, and checking off a task should move the walk on,
+     * not land on finished rows.
+     */
+    @Query("SELECT _id FROM tasks WHERE parent = :parent AND deleted = 0 AND completed = 0 ORDER BY $ORDER_BY_MANUAL")
+    abstract suspend fun getOrderedChildIds(parent: Long): List<Long>
+
     /** Direct (not transitive) incomplete children; blockers for the `children` project rule. */
     @Query("SELECT _id FROM tasks WHERE parent = :id AND completed = 0 AND deleted = 0")
     abstract suspend fun getIncompleteChildrenIds(id: Long): List<Long>

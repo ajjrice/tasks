@@ -64,6 +64,7 @@ import org.tasks.compose.edit.LocalEditRowStyle
 import org.tasks.compose.edit.FloatingToolbarBottomMargin
 import org.tasks.compose.edit.ListPickerDialog
 import org.tasks.compose.edit.MoveIntoTaskPanel
+import org.tasks.compose.edit.NavigationSection
 import org.tasks.compose.edit.MarkdownEditField
 import org.tasks.compose.edit.ParentBreadcrumb
 import org.tasks.compose.edit.PrioritySection
@@ -732,6 +733,14 @@ fun TaskEditScreen(
                             onBackspaceSubtask = viewModel::backspaceSubtask,
                             onRestoreSubtask = viewModel::restoreSubtask,
                             onSubtaskFocused = viewModel::onSubtaskFocused,
+                        )
+                        EditScreenSection.NAVIGATION ->
+                        NavigationSection(
+                            task = state.task,
+                            listUuid = state.list?.calendar?.uuid,
+                            onOpenTask = { taskId, remoteId ->
+                                onOpenSubtask(taskId, remoteId, false)
+                            },
                         )
                         }
                         }

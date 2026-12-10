@@ -243,6 +243,11 @@
     <string name="EPr_edit_section_tags">Tags</string>
     <string name="EPr_edit_section_priority">Priority</string>
     <string name="EPr_edit_section_description">Description</string>
+    <string name="EPr_edit_section_navigation">Navigation</string>
+    <string name="nav_previous_subtask">Previous subtask</string>
+    <string name="nav_next_subtask">Next subtask</string>
+    <string name="nav_parent_task">Parent task</string>
+    <string name="nav_first_subtask">First subtask</string>
     <string name="escape_key_saves_task">Escape key saves task</string>
     <string name="escape_key_saves_task_summary">What pressing Escape does when the editor is open: on, save the task; off, discard unsaved changes, asking for confirmation first. The back arrow always saves.</string>
     <string name="date_and_time">Date and time</string>
@@ -760,6 +765,9 @@
         <string name="ws_completion_guard">Confirm before completing</string>
     <string name="ws_quick_add_hint">New task</string>
     <string name="ws_completion_guard_summary">First tap shows a confirm chip; a second tap completes the task</string>
+    <string name="ws_sorting">Sort &amp; group</string>
+    <string name="ws_follow_app">Follow app settings</string>
+    <string name="ws_follow_app_summary">Use the sorting, grouping and visibility of the app\'s lists, tags and filters. Turn off to configure the widget separately.</string>
     <string name="ws_row_spacing">Row spacing</string>
     <string name="ws_spacing_normal">Normal</string>
     <string name="ws_spacing_compact">Compact</string>

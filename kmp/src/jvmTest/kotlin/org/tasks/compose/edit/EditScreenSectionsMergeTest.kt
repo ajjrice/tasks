@@ -25,7 +25,7 @@ class EditScreenSectionsMergeTest {
             EditScreenSectionPref(EditScreenSection.LIST.name),
         )
         val items = EditScreenSections.merge(stored)
-        assertEquals(9, items.size)
+        assertEquals(EditScreenSection.entries.size, items.size)
         assertEquals(EditScreenSection.TAGS, items[0].section)
         assertEquals(false, items[0].enabled)
         assertEquals(EditScreenSection.LIST, items[1].section)
@@ -52,8 +52,8 @@ class EditScreenSectionsMergeTest {
         // newest one (SUBTASKS here stands in for any future addition).
         val stored = EditScreenSection.entries.dropLast(1).map { EditScreenSectionPref(it.name) }
         val items = EditScreenSections.merge(stored)
-        assertEquals(9, items.size)
-        assertEquals(EditScreenSection.SUBTASKS, items.last().section)
+        assertEquals(EditScreenSection.entries.size, items.size)
+        assertEquals(EditScreenSection.entries.last(), items.last().section)
         assertTrue(items.last().enabled)
     }
 }
