@@ -257,6 +257,12 @@ class Deadline private constructor(private val expiresAt: TimeMark?) {
 
         override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
             Watched(text.subSequence(startIndex, endIndex), expiresAt)
+
+        // Android's java.util.regex stringifies its CharSequence input, so without this
+        // the pattern would match the wrapper's identity string ("org.tasks.api.Deadline
+        // $Watched@6f2e1c4") instead of the text. Kotlin's `by` delegation deliberately
+        // does not delegate toString(); do the delegation we actually depend on.
+        override fun toString(): String = text.toString()
     }
 
     class Expired : RuntimeException()
