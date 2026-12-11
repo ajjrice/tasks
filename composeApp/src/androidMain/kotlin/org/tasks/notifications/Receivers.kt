@@ -27,6 +27,13 @@ class SystemEventReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            -> {
+                // Both wipe the FGS; re-host the MCP listener if the user left it
+                // on (SPEC-phone-mcp D4). BOOT_COMPLETED receivers are FGS-exempt.
+                org.tasks.mcp.McpServerService.startIfEnabled(context)
+                runKick(intent.action ?: "system", goAsync())
+            }
+
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_DATE_CHANGED,

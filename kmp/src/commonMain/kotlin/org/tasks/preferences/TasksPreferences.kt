@@ -193,6 +193,7 @@ class TasksPreferences(private val dataStore: DataStore<Preferences>) {
         val mcpServerAccessMode = stringPreferencesKey("mcp_server_access_mode")
         val mcpServerEnabledTools = stringSetPreferencesKey("mcp_server_enabled_tools")
         val mcpServerToken = stringPreferencesKey("mcp_server_token")
+        val mcpServerBatteryPrompted = booleanPreferencesKey("mcp_server_battery_prompted")
         val windowWidth = intPreferencesKey("window_width")
         val windowHeight = intPreferencesKey("window_height")
         val windowX = intPreferencesKey("window_x")

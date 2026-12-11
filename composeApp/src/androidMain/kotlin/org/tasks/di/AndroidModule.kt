@@ -211,6 +211,27 @@ actual fun platformModule(): Module = module {
         )
     }
     factoryOf(::VtodoCache)
+
+    // MCP server (SPEC-phone-mcp): Android host. Dedicated IO scope — tool
+    // handlers make blocking DAO calls (D5); the shared app scope stays put.
+    single<org.tasks.analytics.Analytics> { get<Reporting>() }
+    single {
+        org.tasks.mcp.AndroidMcpServerController(
+            context = androidContext(),
+            preferences = get(),
+            encryption = get(),
+            api = get(),
+            filters = get(),
+            settings = get(),
+            analytics = get(),
+            scope = kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+            ),
+            requests = get(),
+            selection = get(),
+        )
+    }
+    single<org.tasks.mcp.McpServerController> { get<org.tasks.mcp.AndroidMcpServerController>() }
 }
 
 private fun notifiedKey(account: String, scope: String) =

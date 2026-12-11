@@ -15,6 +15,8 @@
     <!-- Voice hold: keeps the process alive while spoken reminders outlive the receiver window -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- MCP server: first-enable prompt to ignore battery optimizations (SPEC-phone-mcp D2) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:name="org.tasks.TasksApplication"
         android:allowBackup="true"
@@ -114,6 +116,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Spoken task reminders continuing past the alarm receiver window" />
+        </service>
+        <!-- MCP server (SPEC-phone-mcp): always-listening agent listener, opt-in
+             via settings; specialUse because the socket must outlive Doze. -->
+        <service
+            android:name="org.tasks.mcp.McpServerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent MCP (Model Context Protocol) listener socket for user-authorized AI agents on the tailnet" />
         </service>
     </application>
 </manifest>

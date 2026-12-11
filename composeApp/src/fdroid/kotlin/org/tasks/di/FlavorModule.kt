@@ -37,6 +37,9 @@ val flavorModule = module {
             supportsVoiceReminders = true,
             supportsNotificationTroubleshooting = true,
             supportsSystemNotificationSettings = true,
+            // MCP server ships on the libre build (SPEC-phone-mcp): no Play-store
+            // FGS-policy exposure, and the fdroid APK is Alex's daily driver.
+            supportsMcpServer = true,
         )
     }
     single<QrScanner> { object : QrScanner { override suspend fun scan(): String? = null } }

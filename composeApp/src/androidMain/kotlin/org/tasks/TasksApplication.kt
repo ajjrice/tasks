@@ -76,6 +76,14 @@ class TasksApplication : Application() {
             // Home-screen widgets follow in-app changes while this process lives
             // (SPEC-android-widgets.md; changes made from a widget re-render itself).
             koin.get<org.tasks.widget.WidgetRefreshCoordinator>().start()
+            // MCP server (SPEC-phone-mcp D4): restore the listener on cold start
+            // when the user left it on, and (re)hold the foreground service that
+            // keeps it warm through Doze.
+            (koin.get<org.tasks.mcp.McpServerController>() as? org.tasks.mcp.BaseMcpServerController)
+                ?.initialize()
+            if (koin.get<org.tasks.mcp.McpServerController>().state.value.enabled) {
+                org.tasks.mcp.McpServerService.start(this@TasksApplication)
+            }
         }
     }
 }
