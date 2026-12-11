@@ -58,6 +58,7 @@ import org.tasks.auth.OAuthTokenStore
 import org.tasks.kmp.JvmBuildConfig
 import org.tasks.kmp.createDataStore
 import org.tasks.kmp.dataStoreFileName
+import org.tasks.mcp.BaseMcpServerController
 import org.tasks.mcp.DatabaseFiltersApi
 import org.tasks.mcp.DatabaseSettingsSyncApi
 import org.tasks.mcp.DatabaseTasksApi
@@ -244,18 +245,6 @@ actual fun platformModule(): Module = module {
         )
     }
 
-    single { get<Database>().apiDao() }
-    single { ApiQueryEngine(get()) }
-    single<ApiTaskFactory> {
-        DatabaseApiTaskFactory(
-            taskDao = get(),
-            caldavDao = get(),
-            googleTaskDao = get(),
-            taskCreator = TaskCreator(),
-            taskSaver = get(),
-            defaultListProvider = get(),
-        )
-    }
     single<GoogleTasksCredentialsProvider> {
         GoogleTasksCredentials(
             encryption = get<KeyStoreEncryption>(),
@@ -264,65 +253,10 @@ actual fun platformModule(): Module = module {
             oauthClient = get(),
         )
     }
-    single<ListManager> {
-        ApiListManager(
-            caldavDao = get(),
-            taskDeleter = get(),
-            caldavClientProvider = get(),
-            etebaseClientProvider = get(),
-            microsoftClientProvider = get(),
-            gtasksInvoker = { account ->
-                org.tasks.googleapis.GtasksInvoker(
-                    get<GoogleTasksCredentialsProvider>().adapter(account)
-                )
-            },
-        )
-    }
+    // The API/MCP data graph (apiDao/ApiQueryEngine/ApiTaskFactory/ListManager/
+    // ApiWriter/Database*Api) moved to jvmCommonMain CommonModule (SPEC-phone-mcp D1).
     single {
-        ApiWriter(
-            apiDao = get(),
-            taskDao = get(),
-            caldavDao = get(),
-            tagDao = get(),
-            tagDataDao = get(),
-            alarmDao = get(),
-            locationDao = get(),
-            taskFactory = get(),
-            taskSaver = get(),
-            taskCompleter = get(),
-            taskMover = get(),
-            taskDeleter = get(),
-            alarmService = get(),
-            locationService = get(),
-            listManager = get(),
-            tagMetadataEditor = get(),
-        )
-    }
-    single { DatabaseTasksApi(engine = get(), writer = get()) }
-    single { DatabaseFiltersApi(filterDao = get(), engine = get(), preferences = get(), codec = get(), provider = get(), taskListMetadataDao = get(), tombstones = get()) }
-    single {
-        DatabaseSettingsSyncApi(
-            settingsSync = get(),
-            designations = get(),
-            syncLog = get(),
-            caldavDao = get(),
-            filterDao = get(),
-            tagDataDao = get(),
-            locationDao = get(),
-            taskDao = get(),
-            tasksPreferences = get(),
-            globalPreferences = get(),
-            codec = get(),
-            clientProvider = get(),
-            syncRunner = get(),
-            reporting = get(),
-            broadcaster = get(),
-            taskRequests = get(),
-            engine = get(),
-        )
-    }
-    single {
-        DesktopMcpServerController(
+        BaseMcpServerController(
             preferences = get(),
             encryption = get(),
             api = get(),
@@ -334,7 +268,7 @@ actual fun platformModule(): Module = module {
             selection = get(),
         )
     }
-    single<McpServerController> { get<DesktopMcpServerController>() }
+    single<McpServerController> { get<BaseMcpServerController>() }
     single {
         KeyStoreEncryption(
             DesktopKeyProvider(

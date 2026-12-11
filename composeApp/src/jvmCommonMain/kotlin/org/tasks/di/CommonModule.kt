@@ -35,6 +35,15 @@ import org.tasks.data.MergedGeofence
 import org.tasks.data.SubtaskTreeRegistry
 import org.tasks.data.SubtaskTreeWriter
 import org.tasks.data.TaskCreator
+import org.tasks.api.ApiListManager
+import org.tasks.api.ApiQueryEngine
+import org.tasks.api.ApiTaskFactory
+import org.tasks.api.ApiWriter
+import org.tasks.api.DatabaseApiTaskFactory
+import org.tasks.api.ListManager
+import org.tasks.mcp.DatabaseFiltersApi
+import org.tasks.mcp.DatabaseSettingsSyncApi
+import org.tasks.mcp.DatabaseTasksApi
 import org.tasks.data.TaskMover
 import org.tasks.data.TaskSaver
 import org.tasks.data.db.Database
@@ -234,6 +243,79 @@ val commonModule = module {
         )
     }
     single { Locale.getDefault() }
+
+    // API/MCP data graph (SPEC-phone-mcp D1): moved from DesktopModule so the
+    // Android host resolves the same objects. Bindings and construction order are
+    // unchanged for desktop.
+    single { get<Database>().apiDao() }
+    single { ApiQueryEngine(get()) }
+    single<ApiTaskFactory> {
+        DatabaseApiTaskFactory(
+            taskDao = get(),
+            caldavDao = get(),
+            googleTaskDao = get(),
+            taskCreator = TaskCreator(),
+            taskSaver = get(),
+            defaultListProvider = get(),
+        )
+    }
+    single<ListManager> {
+        ApiListManager(
+            caldavDao = get(),
+            taskDeleter = get(),
+            caldavClientProvider = get(),
+            etebaseClientProvider = get(),
+            microsoftClientProvider = get(),
+            gtasksInvoker = { account ->
+                org.tasks.googleapis.GtasksInvoker(
+                    get<GoogleTasksCredentialsProvider>().adapter(account)
+                )
+            },
+        )
+    }
+    single {
+        ApiWriter(
+            apiDao = get(),
+            taskDao = get(),
+            caldavDao = get(),
+            tagDao = get(),
+            tagDataDao = get(),
+            alarmDao = get(),
+            locationDao = get(),
+            taskFactory = get(),
+            taskSaver = get(),
+            taskCompleter = get(),
+            taskMover = get(),
+            taskDeleter = get(),
+            alarmService = get(),
+            locationService = get(),
+            listManager = get(),
+            tagMetadataEditor = get(),
+        )
+    }
+    single { DatabaseTasksApi(engine = get(), writer = get()) }
+    single { DatabaseFiltersApi(filterDao = get(), engine = get(), preferences = get(), codec = get(), provider = get(), taskListMetadataDao = get(), tombstones = get()) }
+    single {
+        DatabaseSettingsSyncApi(
+            settingsSync = get(),
+            designations = get(),
+            syncLog = get(),
+            caldavDao = get(),
+            filterDao = get(),
+            tagDataDao = get(),
+            locationDao = get(),
+            taskDao = get(),
+            tasksPreferences = get(),
+            globalPreferences = get(),
+            codec = get(),
+            clientProvider = get(),
+            syncRunner = get(),
+            reporting = get(),
+            broadcaster = get(),
+            taskRequests = get(),
+            engine = get(),
+        )
+    }
     viewModel { params ->
         GoogleTaskListSettingsViewModel(
             caldavDao = get(),

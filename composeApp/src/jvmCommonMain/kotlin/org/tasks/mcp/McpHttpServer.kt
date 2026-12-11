@@ -25,6 +25,8 @@ import java.time.ZoneId
 
 class McpHttpServer(
     private val port: Int,
+    private val host: String = LOOPBACK,
+    private val dnsRebindingProtection: Boolean = true,
     private val token: () -> String,
     private val permissions: ToolPermissions,
     private val api: DatabaseTasksApi,
@@ -43,7 +45,7 @@ class McpHttpServer(
     fun start() {
         check(engine == null) { "Server already running" }
 
-        val server = embeddedServer(CIO, port = port, host = LOOPBACK) {
+        val server = embeddedServer(CIO, port = port, host = host) {
             installAuth()
 
             routing {
@@ -57,7 +59,7 @@ class McpHttpServer(
 
             mcpStreamableHttp(
                 path = MCP_PATH,
-                enableDnsRebindingProtection = true,
+                enableDnsRebindingProtection = dnsRebindingProtection,
             ) {
                 buildMcpServer()
             }
@@ -191,6 +193,7 @@ class McpHttpServer(
         const val MCP_PATH = "/mcp"
         const val HEALTH_PATH = "/health"
         const val LOOPBACK = "127.0.0.1"
+        const val ALL_HOSTS = "0.0.0.0"
         const val DEFAULT_PORT = 8808
 
         fun baseUrl(port: Int) = "http://$LOOPBACK:$port"

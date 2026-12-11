@@ -103,13 +103,17 @@ kotlin {
             implementation(libs.crashkios.crashlytics)
             implementation(libs.kermit.crashlytics)
         }
-        desktopMain.dependencies {
-            implementation(compose.desktop.currentOs)
-            implementation(libs.kotlinx.coroutines.swing)
+        jvmCommonMain.dependencies {
+            // Shared MCP server host (SPEC-phone-mcp D1): consumed by both
+            // desktopMain and androidMain.
             implementation(libs.mcp.kotlin.sdk)
             implementation(libs.ktor.server.core)
             implementation(libs.ktor.server.cio)
             implementation(libs.ktor.server.sse)
+        }
+        desktopMain.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.java.keyring)
             implementation(libs.posthog)
             implementation(libs.nucleus.notification.linux)
