@@ -1,6 +1,6 @@
 # SPEC: MCP server on Android (phone-direct agent access)
 
-Status: DRAFT v0.1 — awaiting Alex ratification of O-questions
+Status: APPROVED & IMPLEMENTED — Alex ratified all four O-questions 2026-12-11 ("go all four"). FP5 live-verified same day: enable -> FGS notification -> bearer boundary (401/200) -> `mcporter call tasks-phone` full read of 547 tasks in 0.65s. Boot-resume check pending next phone reboot.
 Owner: hephaestus · 2026-12-11
 
 ## Problem & goal
