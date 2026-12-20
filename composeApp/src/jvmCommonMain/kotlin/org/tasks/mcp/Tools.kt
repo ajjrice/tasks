@@ -212,7 +212,9 @@ private fun Server.registerReadTools(
             ) { sent -> "$sent of ${result.page.total} visible task(s)" }
             val body = (json.parseToJsonElement(text) as JsonObject).toMutableMap()
             body["display_context"] = json.encodeToJsonElement(result.context)
-            return@tool body.toString() to summary
+            // JsonObject(body), NOT body.toString(): the mutable map is a LinkedHashMap,
+            // whose toString() emits invalid JSON ({total=3, tasks=[...]} without quotes)
+            return@tool JsonObject(body).toString() to summary
         }
         val page = api.queryTasks(
             TaskQuery(
