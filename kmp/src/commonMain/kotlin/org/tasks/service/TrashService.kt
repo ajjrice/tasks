@@ -4,12 +4,17 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import at.bitfire.dav4jvm.ktor.Response
+import at.bitfire.dav4jvm.property.caldav.CalendarColor
+import at.bitfire.dav4jvm.property.webdav.DisplayName
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import org.tasks.caldav.CaldavClient
 import org.tasks.caldav.CaldavClientProvider
+import org.tasks.caldav.canonical
 import org.tasks.data.TaskMover
 import org.tasks.data.UUIDHelper
 import org.tasks.data.dao.AlarmDao
@@ -30,9 +35,13 @@ import org.tasks.time.DateTimeUtils2.currentTimeMillis
  * whose remote survives sync. Restoring is a plain move back — [TaskMover]
  * already recreates a task's remote when the old one is gone.
  *
- * The trash list is created lazily on first use (MKCOL + local row) and its
- * uuid cached per account in preferences; the hiding predicate and the
- * Backups pane both key off that cache.
+ * The trash list is discovered before it is created (spec trash-list-identity):
+ * the uuid is cached per account in preferences, but a cache miss first adopts
+ * an existing list — locally by name, then on the server via a Depth-1 PROPFIND
+ * keyed on D:displayname (zero server config) — and only MKCOLs when nothing
+ * matches. Without this, a wiped device MKCOLs a duplicate "Archived"
+ * collection per device. The hiding predicate and the Backups pane both key
+ * off that cache.
  *
  * Alarms: trashed tasks must stay silent. Alarm rows are parked by shifting
  * their times a century forward ([ALARM_SHIFT]) and shifted back on restore —
@@ -75,35 +84,111 @@ class TrashService(
             ?.takeIf { caldavDao.getCalendar(it) != null }
 
     /**
-     * The account's trash list, MKCOL'd on first use. Returns null when the
-     * server refuses or the account is unreachable — deletes then fall back
-     * to the classic hard path, so a broken trash setup can never block a
-     * delete.
+     * The account's trash list: cached, adopted (locally by name, then server
+     * by displayname), or MKCOL'd on first use. Returns null when the server
+     * refuses or the account is unreachable — deletes then fall back to the
+     * classic hard path, so a broken trash setup can never block a delete.
      */
     suspend fun ensureTrashList(account: CaldavAccount): CaldavCalendar? {
         val accountUuid = account.uuid ?: return null
         trashUuid(accountUuid)?.let { return caldavDao.getCalendar(it) }
         val name = listName()
+        discoverLocal(accountUuid, name)?.let { return adopt(accountUuid, it) }
         return try {
-            val url = withContext(Dispatchers.IO) {
-                caldavClientProvider.forAccount(account).use { it.makeCollection(name, TRASH_COLOR, null) }
+            caldavClientProvider.forAccount(account).use { client ->
+                val remote = try {
+                    discoverRemote(account, name, client)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Logger.e(e, TAG) { "trash discovery failed; falling back to create" }
+                    null
+                }
+                remote?.let { return adopt(accountUuid, it) }
+                createTrashList(account, name, client)
             }
-            val calendar = CaldavCalendar(
-                uuid = UUIDHelper.newUUID(),
-                account = account.uuid,
-                url = url,
-                name = name,
-                color = TRASH_COLOR,
-            )
-            caldavDao.insert(calendar)
-            tasksPreferences.set(trashListKey(accountUuid), calendar.uuid!!)
-            caldavDao.getCalendar(calendar.uuid!!)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Logger.e(e, TAG) { "could not create trash list for account" }
             null
         }
+    }
+
+    /**
+     * A synced local row already named [name] (T2/T5): adopt it, no network.
+     * On a name collision (proliferation already synced) take the list with
+     * the most tasks — deterministic and matches the consolidation target.
+     */
+    private suspend fun discoverLocal(accountUuid: String, name: String): CaldavCalendar? {
+        val rows = caldavDao.getCalendarsByAccount(accountUuid)
+            .filter { it.name == name && it.uuid != null }
+        if (rows.isEmpty()) {
+            return null
+        }
+        if (rows.size == 1) {
+            return rows.first()
+        }
+        return rows.maxByOrNull { caldavDao.taskIdsByCalendar(it.uuid!!).size }
+    }
+
+    /**
+     * Server discovery (T1): Depth-1 PROPFIND on the calendar home (same call
+     * calendar sync uses), keyed on D:displayname. Candidates with an existing
+     * local row are adopted by URL (max tasks wins); otherwise the first
+     * candidate gets a fresh row. v1 trade-off: a renamed trash list is
+     * invisible to this probe — see SPEC-trash-list-identity.md.
+     */
+    private suspend fun discoverRemote(
+        account: CaldavAccount,
+        name: String,
+        client: CaldavClient,
+    ): CaldavCalendar? {
+        val candidates = client.calendars().filter { it[DisplayName::class]?.displayName == name }
+        if (candidates.isEmpty()) {
+            return null
+        }
+        val withRows = candidates.mapNotNull {
+            caldavDao.getCalendarByUrl(account.uuid!!, it.href.canonical().toString())
+        }
+        if (withRows.isNotEmpty()) {
+            return withRows.maxByOrNull { caldavDao.taskIdsByCalendar(it.uuid!!).size }
+        }
+        val first = candidates.first()
+        val url = first.href.canonical().toString()
+        val calendar = CaldavCalendar(
+            uuid = UUIDHelper.newUUID(),
+            account = account.uuid,
+            url = url,
+            name = name,
+            color = first[CalendarColor::class]?.color ?: TRASH_COLOR,
+        )
+        caldavDao.insert(calendar)
+        return caldavDao.getCalendarByUrl(account.uuid!!, url)
+    }
+
+    /** Classic lazy creation (T3): MKCOL + local row, unchanged behaviour. */
+    private suspend fun createTrashList(account: CaldavAccount, name: String, client: CaldavClient): CaldavCalendar? {
+        val url = withContext(Dispatchers.IO) {
+            client.makeCollection(name, TRASH_COLOR, null)
+        }
+        val calendar = CaldavCalendar(
+            uuid = UUIDHelper.newUUID(),
+            account = account.uuid,
+            url = url,
+            name = name,
+            color = TRASH_COLOR,
+        )
+        caldavDao.insert(calendar)
+        return adopt(account.uuid.orEmpty(), calendar)
+    }
+
+    /** Seed the per-account cache and return the row (freshly read). */
+    private suspend fun adopt(accountUuid: String, calendar: CaldavCalendar): CaldavCalendar? {
+        if (accountUuid.isNotEmpty() && calendar.uuid != null) {
+            tasksPreferences.set(trashListKey(accountUuid), calendar.uuid!!)
+        }
+        return calendar.uuid?.let { caldavDao.getCalendar(it) }
     }
 
     /**
