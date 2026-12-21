@@ -16,6 +16,7 @@ import org.tasks.data.entity.Alarm
 import org.tasks.data.entity.Task
 import org.tasks.time.DateTimeUtils2
 import org.tasks.time.endOfDay
+import org.tasks.time.startOfDay
 
 /**
  * Completion-cascade tests with the REAL RepeatTaskHelper — the matrix rows of
@@ -234,6 +235,71 @@ class TaskCompleterRepeatTest : DatabaseTest() {
             assertTrue(
                 "next due anchored to completion (+7d), not due-date (+7d from 3 weeks ago): due=${saved.dueDate}",
                 saved.dueDate > noon.endOfDay(),
+            )
+        } finally {
+            DateTimeUtils2.setCurrentMillisSystem()
+        }
+    }
+
+    /**
+     * Alex 2026-12-21: after completion the start date must move into the
+     * future the same way the due date does. Start date == hideUntil with a
+     * time component (hasStartTime). Daily recurrence, due today + start
+     * today 08:00 -> after completion start must ride to tomorrow 08:00.
+     */
+    @Test
+    fun repeatAdvancesStartDateAlongsideDueDate() = runBlocking {
+        val noon = atNoon()
+        DateTimeUtils2.setCurrentMillisFixed(noon)
+        try {
+            val start8am = noon.startOfDay() + 8 * 60 * 60 * 1000 + 1000 // seconds>0 => has start time
+            val task = Task(
+                title = "P",
+                dueDate = noon.endOfDay(),
+                hideUntil = start8am,
+                recurrence = "RRULE:FREQ=DAILY",
+            ).also { taskDao.createNew(it) }
+
+            completer.setComplete(task, true)
+
+            val saved = fetch(task)
+            assertEquals("rolled open", 0L, saved.completionDate)
+            assertTrue("due advanced", saved.dueDate > noon.endOfDay())
+            assertTrue(
+                "start date must advance with the due date: start=${saved.hideUntil} due=${saved.dueDate}",
+                saved.hideUntil > start8am,
+            )
+        } finally {
+            DateTimeUtils2.setCurrentMillisSystem()
+        }
+    }
+
+    /**
+     * The reported hole: recurring task with a start date but NO due date.
+     * Completion invents a next-occurrence due date from now, but the start
+     * date is left stranded in the past (setDueDateAdjustingHideUntil's guard
+     * requires the OLD dueDate > 0). The start must move into the future too.
+     */
+    @Test
+    fun repeatAdvancesStartDateWhenTaskHasNoDueDate() = runBlocking {
+        val noon = atNoon()
+        DateTimeUtils2.setCurrentMillisFixed(noon)
+        try {
+            val start8am = noon.startOfDay() + 8 * 60 * 60 * 1000 + 1000
+            val task = Task(
+                title = "P",
+                dueDate = 0,
+                hideUntil = start8am,
+                recurrence = "RRULE:FREQ=DAILY",
+            ).also { taskDao.createNew(it) }
+
+            completer.setComplete(task, true)
+
+            val saved = fetch(task)
+            assertEquals("rolled open", 0L, saved.completionDate)
+            assertTrue(
+                "start date must move into the future even without a due date: start=${saved.hideUntil}",
+                saved.hideUntil > start8am,
             )
         } finally {
             DateTimeUtils2.setCurrentMillisSystem()

@@ -28,6 +28,9 @@ import org.tasks.time.ONE_HOUR
 import org.tasks.time.ONE_MINUTE
 import org.tasks.time.ONE_SECOND
 import org.tasks.time.ONE_WEEK
+import org.tasks.time.daysUntil
+import org.tasks.time.endOfDay
+import org.tasks.time.plusDays
 import org.tasks.time.shiftFollowingDueDate
 
 private const val TAG = "RepeatTaskHelper"
@@ -69,13 +72,39 @@ class RepeatTaskHelper(
         }
         task.reminderLast = 0L
         task.reminderDismissed = 0L
+        // Anchor the no-due-date start shift on the same clock computeNextDueDate
+        // used (setUpStartDate): completion time for repeat-after-completion, now
+        // otherwise. Must be read before completionDate is rolled back to 0.
+        val noDueAnchor = if (repeatAfterCompletion) {
+            if (task.isCompleted) task.completionDate else newDateTime().millis
+        } else {
+            newDateTime().millis
+        }
         task.completionDate = 0L
         task.status = Task.Status.NEEDS_ACTION
         val oldDueDate = task.dueDate
+        val oldHideUntil = task.hideUntil
         task.setDueDateAdjustingHideUntil(
             newDueDate,
             shiftWithinDay = rrule.frequency in SUBDAY_FREQUENCIES,
         )
+        // Start date without a due date: setDueDateAdjustingHideUntil's guard
+        // (old dueDate > 0) skips it, stranding the start in the past while the
+        // due date jumps to the next occurrence. Move it forward by the same
+        // calendar span the recurrence advanced the anchor, preserving its
+        // time-of-day, and cap it at the new due date like the relative-shift
+        // branch does.
+        if (oldDueDate <= 0 && oldHideUntil > 0) {
+            val days = noDueAnchor.daysUntil(newDueDate)
+            if (days > 0) {
+                val latestStartDate = if (Task.hasDueTime(newDueDate)) {
+                    newDueDate
+                } else {
+                    newDueDate.endOfDay()
+                }
+                task.hideUntil = oldHideUntil.plusDays(days).coerceAtMost(latestStartDate)
+            }
+        }
         calendarHelper.rescheduleRepeatingTask(task)
         taskSaver.save(task, original)
         val previousDueDate = oldDueDate.takeIf { it > 0 } ?: computePreviousDueDate(task)
