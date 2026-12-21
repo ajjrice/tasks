@@ -242,6 +242,42 @@ class TaskCompleterRepeatTest : DatabaseTest() {
     }
 
     /**
+     * Start-date advance under repeat-from-COMPLETION (the other repeatFrom
+     * mode): no due date, start yesterday 08:00, completed now -> the next
+     * occurrence anchors to the completion stamp, so the start must ride the
+     * anchor->newDue span (not a now-anchored span). Daily rule: completion
+     * today +1d => start moves yesterday->today 08:00, time-of-day preserved.
+     */
+    @Test
+    fun repeatFromCompletionAdvancesStartDateByCompletionAnchor() = runBlocking {
+        val noon = atNoon()
+        DateTimeUtils2.setCurrentMillisFixed(noon)
+        try {
+            val startYesterday8am = noon.startOfDay() - 86_400_000L + 8 * 60 * 60 * 1000 + 1000
+            val task = Task(
+                title = "P",
+                dueDate = 0,
+                hideUntil = startYesterday8am,
+                recurrence = "RRULE:FREQ=DAILY",
+                repeatFrom = Task.RepeatFrom.COMPLETION_DATE,
+            ).also { taskDao.createNew(it) }
+
+            completer.setComplete(task, true)
+
+            val saved = fetch(task)
+            assertEquals("rolled open", 0L, saved.completionDate)
+            assertTrue("due invented from completion anchor", saved.dueDate > 0)
+            assertEquals(
+                "start rides completion anchor: yesterday 08:00 -> today 08:00",
+                noon.startOfDay() + 8 * 60 * 60 * 1000 + 1000,
+                saved.hideUntil,
+            )
+        } finally {
+            DateTimeUtils2.setCurrentMillisSystem()
+        }
+    }
+
+    /**
      * Alex 2026-12-21: after completion the start date must move into the
      * future the same way the due date does. Start date == hideUntil with a
      * time component (hasStartTime). Daily recurrence, due today + start
